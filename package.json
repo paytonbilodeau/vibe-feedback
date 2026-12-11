@@ -1,0 +1,31 @@
+{
+  "name": "vibe-feedback",
+  "version": "1.0.0",
+  "description": "Vibe Feedback: free browser-local video review app and cross-AI feedback skill. Pause, circle on the frame, compare v1 vs v2, dictate notes, and copy clean briefs for AI or human editors.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build_bundle.mjs",
+    "verify": "python3 scripts/privacy_guard.py && python3 scripts/verify_feedback_artifact.py",
+    "test": "npm run build && npm run verify"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/paytonbilodeau/vibe-feedback.git"
+  },
+  "homepage": "https://github.com/paytonbilodeau/vibe-feedback",
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.0",
+    "esbuild": "^0.25.0",
+    "tailwindcss": "^4.1.0"
+  }
+}

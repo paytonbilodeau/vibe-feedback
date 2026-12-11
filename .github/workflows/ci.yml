@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build Bundle, Privacy Guard & Regression Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Rebuild zero-CDN offline HTML bundle
+        run: npm run build
+
+      - name: Privacy, Secret & Brand Boundary Guard
+        run: python3 scripts/privacy_guard.py
+
+      - name: Feedback Artifact, Skill & Docs Regression Guard
+        run: python3 scripts/verify_feedback_artifact.py
