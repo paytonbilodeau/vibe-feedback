@@ -13,8 +13,9 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0F583D.svg" /></a>
   <a href="https://github.com/paytonbilodeau/vibe-feedback/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/paytonbilodeau/vibe-feedback/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="docs/CLAUDE-ARTIFACT-GUIDE.md"><img alt="Claude Artifact" src="https://img.shields.io/badge/Claude%20Artifact-Ready%20to%20Run-3F7F5E.svg" /></a>
+  <a href="https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a"><img alt="Open Live in Claude" src="https://img.shields.io/badge/Claude%20Artifact-Open%20Vibe%20Feedback-3F7F5E.svg" /></a>
   <a href="https://github.com/paytonbilodeau/vibe-edit"><img alt="Companion: Vibe Edit" src="https://img.shields.io/badge/Companion-Vibe%20Edit-1D4E3A.svg" /></a>
+  <a href="https://github.com/paytonbilodeau/vibe-package"><img alt="Companion: Vibe Package" src="https://img.shields.io/badge/Companion-Vibe%20Package-1D4E3A.svg" /></a>
   <a href="https://vibeeditors.com"><img alt="Community: Vibe Editors" src="https://img.shields.io/badge/Community-Vibe%20Editors-252525.svg" /></a>
 </p>
 
@@ -63,7 +64,8 @@ And if you are working with a human video editor on a project, flip the 2-way **
 
 Your video files never leave your computer. Everything runs 100% locally inside your browser.
 
-### 1. Run as a Claude Artifact (Zero Install)
+### 1. Open the Live Claude Artifact (Zero Install)
+- **Live public link:** **[https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)** (listed on [Payton's public Claude profile](https://claude.ai/u/paytonbilodeau))
 - **Source & publish guide:** [`app/VibeFeedback.jsx`](app/VibeFeedback.jsx) + [`docs/CLAUDE-ARTIFACT-GUIDE.md`](docs/CLAUDE-ARTIFACT-GUIDE.md)
 - Runs directly inside Claude Web and Claude Desktop with `Hold V` voice dictation and direct saving of circled frame PNGs and JSON files via Claude's `dictation` and `downloads` capabilities.
 - Inside Claude Desktop, click **Install as App** on the Artifact header to pin Vibe Feedback right next to your terminal.
@@ -101,7 +103,7 @@ Here is what the skill teaches your AI right out of the box:
 
 Nothing inside this repo. **Vibe Feedback** is 100% free and MIT-licensed. There is no account wall, no per-seat fee, no watermark, and no server touching your footage.
 
-If you want the full free, open-source local AI video editor that pairs directly with this feedback loop (cutting, local 4-mic audio mastering, color grading, motion graphics templates, and style locking), grab the companion repo here: **[github.com/paytonbilodeau/vibe-edit](https://github.com/paytonbilodeau/vibe-edit)**.
+If you want the full free, open-source local AI video editor that pairs directly with this feedback loop (cutting, local 4-mic audio mastering, color grading, motion graphics templates, and style locking), grab **[github.com/paytonbilodeau/vibe-edit](https://github.com/paytonbilodeau/vibe-edit)**. For free YouTube thumbnail and title testing before you publish, grab **[github.com/paytonbilodeau/vibe-package](https://github.com/paytonbilodeau/vibe-package)** ([open live Claude Artifact](https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER)).
 
 I share tools like this for free because it helps people actually get good at AI video editing and see what is possible on the AI subscription they already pay for. If you ever want my private custom motion styles, full step-by-step training, and community, that lives separately over at [vibeeditors.com](https://vibeeditors.com), completely optional.
 
@@ -143,4 +145,4 @@ See [`docs/CLAUDE-ARTIFACT-GUIDE.md`](docs/CLAUDE-ARTIFACT-GUIDE.md) for step-by
 
 ---
 
-P.S. If you want to turn your AI into your full video editor, check out the free companion editor at [github.com/paytonbilodeau/vibe-edit](https://github.com/paytonbilodeau/vibe-edit) or grab my free AI video editing guide and community info at [vibeeditors.com](https://vibeeditors.com).
+P.S. Pair Vibe Feedback with **[Vibe Edit](https://github.com/paytonbilodeau/vibe-edit)** (free local AI video editor) and **[Vibe Package](https://github.com/paytonbilodeau/vibe-package)** (free YouTube thumbnail and packaging studio), or grab my free 22-day AI video editing guide at [vibeeditors.com](https://vibeeditors.com).

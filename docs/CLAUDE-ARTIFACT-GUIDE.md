@@ -1,5 +1,6 @@
 # Vibe Feedback: Claude Artifact, Explore, and Offline App Guide
 
+- **Live Public Claude Artifact:** [https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a) (also on [Payton's public Claude profile](https://claude.ai/u/paytonbilodeau))
 - **Self-Contained Offline HTML Bundle:** [`app/index.html`](../app/index.html) (single zero-CDN file, works offline on double-click in any browser)
 - **React Source:** [`app/VibeFeedback.jsx`](../app/VibeFeedback.jsx)
 - **Reproducible 1-Command Build:** `npm install && npm run build` (runs [`scripts/build_bundle.mjs`](../scripts/build_bundle.mjs))
@@ -25,10 +26,10 @@ Render the exact React component from app/VibeFeedback.jsx in https://github.com
 1. Confirm the Artifact renders cleanly in both dark mode and light mode (toggle in the top-right header).
 2. Click **Try Sample Review** inside the Artifact to confirm zero-file visitors can immediately test scrubbing, circled markup, safe-zone guides, and 1-click prompt copying.
 3. Click **Publish** (top-right of the Artifact panel) -> **Publish & Copy Link** -> enable listing in **Claude Explore** (category: **Creative / Productivity**).
-4. Recommended Explore blurb:
+4. Recommended Claude profile description (159 chars, fits Claude's 160-char limit):
 
 ```text
-Review videos locally at up to 3x speed, pause to stamp exact timecodes or I/O ranges, circle visual fixes right on the frame, toggle 9:16 and 16:9 safe zones, compare v1 vs v2 with a wipe curtain or side-by-side view, dictate notes by voice (Hold V), and copy one clean revision brief plus permanent editing rules to make your AI video editor better every video (or switch cleanly to Human Editor notes). Runs 100% locally in your browser.
+Review video cuts at 3x, circle frame fixes, dictate notes, compare v1 vs v2, and copy AI or human prompts. 100% local. github.com/paytonbilodeau/vibe-feedback
 ```
 
 ---

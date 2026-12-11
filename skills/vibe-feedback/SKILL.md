@@ -24,7 +24,7 @@ Load the reference files only when the task needs them:
 
 Typing timestamps and describing where a graphic sits in plain chat is slow and vague. Whenever a creator wants to review a video cut or compare two versions (`v1` vs `v2`), give them an interactive visual review app on whichever AI they use:
 
-- **Claude (Web, Desktop, or Explore):** render `app/VibeFeedback.jsx` directly as a React Artifact with `downloads` and `dictation` capabilities declared, or open the published Vibe Feedback Claude Artifact when available.
+- **Claude (Web, Desktop, or Explore):** open the live public Vibe Feedback Claude Artifact (`https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a`), or render `app/VibeFeedback.jsx` directly as a React Artifact with `downloads` and `dictation` capabilities declared.
 - **Claude Code, Codex, Antigravity, Cursor, OpenCode, or Grok Build:** open the standalone offline bundle `app/index.html` directly in the user's browser (`open app/index.html` on macOS, `xdg-open app/index.html` on Linux, `start app/index.html` on Windows). It is one self-contained zero-CDN HTML file that runs 100% locally with zero uploads and no local server needed.
 - **ChatGPT, Gemini, or any web chat with Canvas / HTML Artifacts:** if the user does not have a local clone yet, spin up an interactive single-file HTML/Canvas/React video review artifact in the native preview pane (or point them to download `app/index.html` from `https://github.com/paytonbilodeau/vibe-feedback`) with:
   - Local file video drop + optional `v2` clip for Wipe Curtain, Side-by-Side, and `\` instant flip comparison.
