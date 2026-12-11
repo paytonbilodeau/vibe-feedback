@@ -1,6 +1,5 @@
 # Vibe Feedback: Claude Artifact, Explore, and Offline App Guide
 
-- **Live Public Claude Artifact:** [https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)
 - **Self-Contained Offline HTML Bundle:** [`app/index.html`](../app/index.html) (single zero-CDN file, works offline on double-click in any browser)
 - **React Source:** [`app/VibeFeedback.jsx`](../app/VibeFeedback.jsx)
 - **Reproducible 1-Command Build:** `npm install && npm run build` (runs [`scripts/build_bundle.mjs`](../scripts/build_bundle.mjs))

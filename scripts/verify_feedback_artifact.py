@@ -104,8 +104,9 @@ def main() -> int:
         (
             "export default function VibeFeedback()" in jsx
             and "Vibe Edit Feedback" not in jsx
-            and "github.com/paytonbilodeau/vibe-feedback" in jsx,
-            "VibeFeedback.jsx branding/repo rename is incomplete",
+            and "github.com/paytonbilodeau/vibe-feedback" in jsx
+            and "L203.27 135.00 Q212.77 110.00 239.00 110.00" in jsx,
+            "VibeFeedback.jsx VF branding or repo rename is incomplete",
         ),
         (
             COMPETITOR_RE.search(jsx) is None,
@@ -130,8 +131,10 @@ def main() -> int:
         (
             'rel="icon"' in html
             and "data:image/svg+xml" in html
-            and "prefers-color-scheme:dark" in html,
-            "Missing adaptive dark/light inline VE SVG favicon in app/index.html",
+            and "prefers-color-scheme:dark" in html
+            and "L203.27%20135.00" not in html
+            and "L203.27 135.00" in html,
+            "Missing adaptive dark/light inline VF SVG favicon in app/index.html",
         ),
         (
             "vibe-feedback-theme" in html
@@ -194,6 +197,20 @@ def main() -> int:
         ]:
             if req not in skill_text:
                 errors.append(f"skills/vibe-feedback/SKILL.md: missing expected guidance '{req}'")
+
+    brand_dir = ROOT / "assets" / "brand"
+    for req_brand in [
+        "brand-colors.json",
+        "vibe-feedback-icon-on-dark.svg",
+        "vibe-feedback-icon-on-light.svg",
+        "vibe-feedback-logo-on-dark.svg",
+        "vibe-feedback-logo-on-light.svg",
+        "vibe-feedback-icon-on-dark-4k.png",
+        "vibe-feedback-logo-on-dark-4k.png",
+        "vibe-feedback-macos-app-icon-1024.png",
+    ]:
+        if not (brand_dir / req_brand).exists():
+            errors.append(f"assets/brand/{req_brand}: Missing canonical brand asset")
 
     if errors:
         print("Vibe Feedback verification FAILED:", file=sys.stderr)

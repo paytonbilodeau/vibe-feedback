@@ -316,24 +316,25 @@ function VibeMark({ dark }) {
         {dark ? (
           <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="304">
             <stop offset="0" stopColor="#0F583D" />
-            <stop offset="0.18" stopColor="#2C6B54" />
-            <stop offset="0.45" stopColor="#81B58C" />
-            <stop offset="0.78" stopColor="#DDE5E1" />
+            <stop offset="0.13" stopColor="#2C6B54" />
+            <stop offset="0.30" stopColor="#558774" />
+            <stop offset="0.48" stopColor="#9BB6AB" />
+            <stop offset="0.66" stopColor="#CDD7D2" />
+            <stop offset="0.84" stopColor="#E9EAE8" />
             <stop offset="1" stopColor="#F2F0EF" />
           </linearGradient>
         ) : (
           <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="304">
             <stop offset="0" stopColor="#0F583D" />
-            <stop offset="0.5" stopColor="#20634A" />
+            <stop offset="0.50" stopColor="#20634A" />
             <stop offset="1" stopColor="#4D816E" />
           </linearGradient>
         )}
       </defs>
-      <g transform="translate(90 112.64) scale(0.9432)">
+      <g transform="translate(75.85 112.64) scale(0.9432)">
         <path d="M0 0 H68.00 L115.52 125.05 L163.04 0 H231.04 L115.52 304.00 Z" fill={`url(#${gradId})`} />
-        <path d="M254.57 0.00 H352.00 V74.00 H226.45 Z" fill={`url(#${gradId})`} />
-        <path d="M210.87 115.00 H316.00 V189.00 H182.75 Z" fill={`url(#${gradId})`} />
-        <path d="M167.17 230.00 H352.00 V304.00 H139.05 Z" fill={`url(#${gradId})`} />
+        <path d="M254.57 0.00 H382.00 V74.00 H226.45 Z" fill={`url(#${gradId})`} />
+        <path d="M139.05 304.00 L203.27 135.00 Q212.77 110.00 239.00 110.00 H322.00 A28 28 0 0 1 350.00 138.00 V174.00 A28 28 0 0 1 322.00 202.00 H258.00 C236.00 202.00 218.00 226.00 198.00 250.00 L139.05 304.00 Z" fill={`url(#${gradId})`} />
       </g>
     </svg>
   );

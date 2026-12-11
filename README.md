@@ -1,12 +1,21 @@
-# Vibe Feedback
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/vibe-feedback-logo-on-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/vibe-feedback-logo-on-light.svg" />
+    <img alt="Vibe Feedback" src="assets/brand/vibe-feedback-logo-on-dark.svg" width="440" />
+  </picture>
+</p>
 
-**Give timestamped, circled video feedback in seconds so your AI video editor (and editing skills) get noticeably better after every video.**
+<p align="center">
+  <strong>Give timestamped, circled video feedback in seconds so your AI video editor (and editing skills) get noticeably better after every video.</strong>
+</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0F583D.svg" /></a>
   <a href="https://github.com/paytonbilodeau/vibe-feedback/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/paytonbilodeau/vibe-feedback/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a"><img alt="Open Live in Claude" src="https://img.shields.io/badge/Claude%20Artifact-Open%20Vibe%20Feedback-3F7F5E.svg" /></a>
-  <a href="https://github.com/paytonbilodeau/vibe-edit"><img alt="Companion: Vibe Edit" src="https://img.shields.io/badge/Companion-Vibe%20Edit-252525.svg" /></a>
+  <a href="docs/CLAUDE-ARTIFACT-GUIDE.md"><img alt="Claude Artifact" src="https://img.shields.io/badge/Claude%20Artifact-Ready%20to%20Run-3F7F5E.svg" /></a>
+  <a href="https://github.com/paytonbilodeau/vibe-edit"><img alt="Companion: Vibe Edit" src="https://img.shields.io/badge/Companion-Vibe%20Edit-1D4E3A.svg" /></a>
+  <a href="https://vibeeditors.com"><img alt="Community: Vibe Editors" src="https://img.shields.io/badge/Community-Vibe%20Editors-252525.svg" /></a>
 </p>
 
 <p align="center">
@@ -54,9 +63,9 @@ And if you are working with a human video editor on a project, flip the 2-way **
 
 Your video files never leave your computer. Everything runs 100% locally inside your browser.
 
-### 1. Open the Live Claude Artifact (Zero Install)
-- **Live link:** **[https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)**
-- Works right inside Claude Web and Claude Desktop (including `Hold V` voice dictation and direct saving of circled frame PNGs and JSON files via Claude's `dictation` and `downloads` capabilities).
+### 1. Run as a Claude Artifact (Zero Install)
+- **Source & publish guide:** [`app/VibeFeedback.jsx`](app/VibeFeedback.jsx) + [`docs/CLAUDE-ARTIFACT-GUIDE.md`](docs/CLAUDE-ARTIFACT-GUIDE.md)
+- Runs directly inside Claude Web and Claude Desktop with `Hold V` voice dictation and direct saving of circled frame PNGs and JSON files via Claude's `dictation` and `downloads` capabilities.
 - Inside Claude Desktop, click **Install as App** on the Artifact header to pin Vibe Feedback right next to your terminal.
 
 ### 2. Double-Click Offline in Any Browser
@@ -118,6 +127,7 @@ vibe-feedback/
 │   ├── privacy_guard.py                 # Blocks secrets, private paths & competitor leaks
 │   └── verify_feedback_artifact.py      # Regression checks on JSX, HTML, skill & docs
 └── assets/
+    ├── brand/                           # Outlined VF dark/light SVGs, 4K PNGs, macOS icon & palette
     ├── vibe-feedback-dark.png           # High-DPI dark mode screenshot
     └── vibe-feedback-light.png          # High-DPI light mode screenshot
 ```
