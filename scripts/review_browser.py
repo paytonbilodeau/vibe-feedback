@@ -44,6 +44,7 @@ def exercise(page):
           stop() {}
         };""")
     page.goto((APP / "index.html").as_uri())
+    label("Save notes and marked frames in this browser").uncheck()
     button("Try sample").click()
     expect(page.locator('img[alt^="Annotated"]')).to_have_count(2)
     for width in (320, 390, 768, 1024, 1280):
@@ -54,6 +55,8 @@ def exercise(page):
     label("Search notes").press("Enter")
     page.wait_for_function('document.querySelector("video").currentTime === 4.5')
     button("Exit sample").click()
+    expect(label("Save notes and marked frames in this browser")).not_to_be_checked()
+    label("Save notes and marked frames in this browser").check()
     assert recovery() is None
 
     label("Open video").set_input_files(MOVIE)
