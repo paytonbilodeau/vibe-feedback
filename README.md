@@ -48,16 +48,17 @@ Set up https://github.com/paytonbilodeau/vibe-feedback. Reuse a clean checkout o
 
 ## Review a cut
 
-1. Open your video. Pause and draw on the frame, or use **I** and **O** to mark a range. Add a note. Drop a second cut to compare versions.
+1. Open a video. Press **N** or click **New note** to pause. To jump, press **G**, enter a time such as `5:21.2` or `321.2` and press **Enter**. Draw on the frame or mark a range with **I** and **O**. Add the note with **Ctrl/Cmd + Enter**.
 2. Search your notes or quoted speech. Use the arrows to visit matching frames. In search, press **Enter** to step forward, **Shift + Enter** to go back or **Esc** to clear filters. Mark a fix done once you have checked the new cut.
-3. Choose **AI Editor** or **Human Editor** and preview the brief. Search narrows the list. The brief, EDL, CSV and contact sheet cover open notes across the review.
-4. Export **All notes (.json)** to keep text and marks, including resolved notes. Choose **All notes + frames (.json)** to include actual frame images. Reopen it with **Import notes** and reconnect the video. A review holds up to 500 notes and the import limit is 25 MB.
+3. Drop another cut to compare. Pick **v1** or **v2** before drawing. **Side** and **Wipe** use v1 for notes, timing and sound. A note made in **v2** remembers that filename. Jumping to it selects v2 when that cut is loaded.
+4. Choose **AI Editor** or **Human Editor** and preview the brief. Search narrows the list. The brief, EDL, CSV and contact sheet cover open notes across the review. Attach any marked frames separately when sending copied text.
+5. Export **All notes (.json)** to keep text and marks, including resolved notes. Choose **All notes + frames (.json)** to include actual frame images. Reopen it with **Import notes** and reconnect the video. A review holds up to 500 notes and the import limit is 25 MB.
 
 ## Three ways to use it
 
 The app reads the video on your device. Optional dictation uses your host’s speech service. Exported JSON and PNGs can contain frames and private text, so check them before sharing.
 
-Browser recovery keeps the most recent review when storage permits. The sample is separate. If storage runs low, the app warns when recovery omits frames or cannot save. Keep your own export before starting another project.
+Browser recovery holds one review when storage permits. The sample is separate. If another review is saved, export the new review or choose **Replace saved review**. The app warns when recovery skips frames or cannot save. Keep an export before switching projects.
 
 ### 1. Open the Live Claude Artifact (Zero Install)
 - **Live public link:** **[https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)** (listed on [Payton's public Claude profile](https://claude.ai/u/paytonbilodeau))
@@ -82,13 +83,13 @@ Here is what the skill teaches your AI right out of the box:
 
 ## What Is Inside the App
 
-- **Fast review playback & local audio waveform:** scrub at `1x`, `1.5x`, `2x`, or `3x` over a browser-decoded audio waveform (spot dead air and breath spikes visually), step frame by frame with `[` and `]` at `24`, `25`, `30`, or `60` fps, mute-test with `U`, loop a marked In/Out range with `K`, jump 5 seconds with `J` and `L`, triage queued notes with `<` / `>` and `R`, and mark In/Out time ranges with `I` and `O`.
+- **Playback and timing**. Review from `0.5x` to `3x`. Set the timeline to `24`, `25`, `30` or `60` fps before stepping with `[` and `]` or exporting markers. `J` and `L` skip five seconds. Press `K` to loop a marked range and `U` to mute. The local waveform appears when the browser can decode audio and the file is at most 350 MiB.
 - **Drop, revise, and restore:** drop a video on the page to open it, then drop the next cut to compare it as v2 without wiping notes. Edit queued note text in place. `Cmd/Ctrl+Z` undoes the last screen mark or restores the last deleted note. A previous review stays in this browser and loads only when you click Restore.
 - **Circle directly on the video frame + 1-paste Contact Sheet:** draw circles (`C`), freehand (`P`), boxes (`B`), arrows (`A`), or pins (`M`) right over the paused frame. Drawings hide cleanly as soon as you hit play, and every marked note saves normalized `[0..1]` coordinates, an individual PNG, and a 1-click multi-frame **Contact Sheet (.png)** to paste every circled beat into any AI at once.
 - **Voice dictation (`Hold V`):** dictate feedback notes naturally instead of typing. Uses Claude's native dictation inside Claude and browser SpeechRecognition everywhere else.
-- **3-mode Before / After comparison (`v1` vs `v2`):** load a second cut and compare with a draggable Wipe Curtain slider, Side-by-Side view, or instant zero-reset `\` keyboard flip at the exact same frame.
+- **Compare cuts**. Drag the split or focus it and use the arrow keys. Switch views with `\` to flip between v1 and v2. Playback follows the first cut and uses its audio. A shorter v2 stops at its end.
 - **Aspect-fitted safe-zone guides:** cycle `9:16` (Instagram Reels / TikTok / YouTube Shorts UI zones) and `16:9` (`90%` title safe) fitted cleanly to the actual video frame.
-- **Optional SRT / WebVTT transcript matching:** paste an `.srt`, `.vtt`, or timestamped transcript and every note automatically quotes the exact spoken line at that timestamp (huge help when earlier cuts shift timestamps later).
+- **Transcript matching**. Paste SRT, WebVTT or timestamped lines. The app checks the active cue first and falls back to a nearby line when the playhead sits between cues. Check the quote before sending.
 - **Quick critique chips, Open/Resolved tracking, and multi-format Export:** 1-click chips for common fixes, hover tooltips on timeline pins, `?` shortcuts modal, session JSON import/export, plus **DaVinci Resolve Markers (`.edl`)** (`Timelines -> Import -> Timeline Markers from EDL`) and **CSV (`.csv`)** marker exports for human NLE timelines.
 - **2-way AI Editor | Human Editor toggle:** switch between structured AI Revision Prompts (plus the Bike Method **Learning Pass** tab) and clean Human Editor notes in one click.
 - **Dark Mode and Light Mode:** adaptive dark/light SVG favicon and zero-flash saved theme preference.
@@ -111,7 +112,7 @@ I share tools like this for free because it helps people actually get good at AI
 vibe-feedback/
 ├── app/
 │   ├── VibeFeedback.jsx                 # React review interface
-│   ├── review.mjs                       # Search, recovery and CSV protection
+│   ├── review.mjs                       # Seeking, comparison, search and recovery
 │   ├── field-notes.mp4                  # Original sample cut embedded during the build
 │   └── index.html                       # Single self-contained zero-CDN offline app
 ├── skills/
@@ -124,6 +125,7 @@ vibe-feedback/
 │   └── CLAUDE-ARTIFACT-GUIDE.md         # Claude Artifact, Explore & Desktop App guide
 ├── scripts/
 │   ├── build_bundle.mjs                 # Rebuilds app/index.html from app/VibeFeedback.jsx
+│   ├── review_browser.py              # Offline Chrome checks using the sample video
 │   ├── privacy_guard.py                 # Blocks secrets, private paths & competitor leaks
 │   └── verify_feedback_artifact.py      # Regression checks on JSX, HTML, skill & docs
 └── assets/
@@ -135,8 +137,14 @@ vibe-feedback/
 If you edit `app/VibeFeedback.jsx`, rebuild the offline zero-CDN HTML bundle and run all checks in two lines:
 
 ```bash
-npm install
-npm run test
+npm ci
+npm test
+```
+
+For the optional browser check, use a Python environment with Playwright and a local Chrome installation. It runs offline against the included sample. It exercises playback, markup, comparison, imports, exports and recovery.
+
+```bash
+python3 scripts/review_browser.py
 ```
 
 See [`docs/CLAUDE-ARTIFACT-GUIDE.md`](docs/CLAUDE-ARTIFACT-GUIDE.md) for step-by-step instructions to publish updates to Claude Explore or install Vibe Feedback as a standalone Claude Desktop app.
