@@ -99,6 +99,12 @@ def main() -> int:
                     "SAFE_DATA_IMAGE_RE",
                     "sanitizeImportedNote",
                     "shortcutsOpen",
+                    "loopRange",
+                    "timelineFps",
+                    "vibe-feedback-session",
+                    "toggleMute",
+                    "editingNoteId",
+                    "onPageDrop",
                 ]
             ),
             "Missing required Vibe Feedback interactive or security features",

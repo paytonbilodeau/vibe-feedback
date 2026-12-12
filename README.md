@@ -87,7 +87,8 @@ Here is what the skill teaches your AI right out of the box:
 
 ## What Is Inside the App
 
-- **Fast review playback & local audio waveform:** scrub at `1x`, `1.5x`, `2x`, or `3x` over a browser-decoded audio waveform (spot dead air and breath spikes visually), step frame by frame with `[` and `]`, jump 5 seconds with `J` and `L`, triage queued notes with `<` / `>` and `R`, and mark In/Out time ranges with `I` and `O`.
+- **Fast review playback & local audio waveform:** scrub at `1x`, `1.5x`, `2x`, or `3x` over a browser-decoded audio waveform (spot dead air and breath spikes visually), step frame by frame with `[` and `]` at `24`, `25`, `30`, or `60` fps, mute-test with `U`, loop a marked In/Out range with `K`, jump 5 seconds with `J` and `L`, triage queued notes with `<` / `>` and `R`, and mark In/Out time ranges with `I` and `O`.
+- **Drop, revise, and restore:** drop a video on the page to open it, then drop the next cut to compare it as v2 without wiping notes. Edit queued note text in place. `Cmd/Ctrl+Z` undoes the last screen mark or restores the last deleted note. A previous review stays in this browser and loads only when you click Restore.
 - **Circle directly on the video frame + 1-paste Contact Sheet:** draw circles (`C`), freehand (`P`), boxes (`B`), arrows (`A`), or pins (`M`) right over the paused frame. Drawings hide cleanly as soon as you hit play, and every marked note saves normalized `[0..1]` coordinates, an individual PNG, and a 1-click multi-frame **Contact Sheet (.png)** to paste every circled beat into any AI at once.
 - **Voice dictation (`Hold V`):** dictate feedback notes naturally instead of typing. Uses Claude's native dictation inside Claude and browser SpeechRecognition everywhere else.
 - **3-mode Before / After comparison (`v1` vs `v2`):** load a second cut and compare with a draggable Wipe Curtain slider, Side-by-Side view, or instant zero-reset `\` keyboard flip at the exact same frame.
