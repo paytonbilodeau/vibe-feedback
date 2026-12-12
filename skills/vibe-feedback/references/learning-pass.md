@@ -21,6 +21,8 @@ Every recurring mistake (or repeatable win) promoted out of a project gets a dat
 
 Rules to enforce when writing rules:
 - **Never write vague taste adjectives** ("make it cleaner," "more engaging," "better pacing"). State the observable trigger, exact action, and check.
+- **Add hard negative constraints when edits get noisy.** If an edit went off the rails, save clear boundary rules (for example: no extra film grain, no floating cutouts, one moving element at a time, captions never over proof assets) instead of piling on new effect requests.
+- **Train on hooks and small clips first.** When dialing in a new AI editing skill (sound density, logo scale, color palette, pacing), lock rules on 20s-40s hooks before running full-length videos so rules compound cheaply.
 - **Separate one-offs from standing preferences.** A one-off is tied to this single video (one clip crop, one song, one special pause). A standing rule is either something the creator said applies from now on, a verified technical safeguard, or an issue corrected more than once.
 - **Scope honestly.** Never leak a short-form rule into long-form, or one editing style's taste into a different style.
 - **Edit or delete before appending (anti-bloat rule).** Before adding a new rule, read the existing skill and `rules.md`. If an older instruction caused the mistake or conflicts with the new evidence, **edit or remove that old line first**. A skill should never hold two contradicting answers to the same question.

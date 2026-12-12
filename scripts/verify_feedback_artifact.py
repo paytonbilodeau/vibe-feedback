@@ -92,10 +92,16 @@ def main() -> int:
                     "toggleResolved",
                     "handleImportJson",
                     "downloadJsonExport",
+                    "downloadEdlExport",
+                    "downloadCsvExport",
+                    "downloadContactSheetExport",
+                    "decodeAudioWaveformPeaks",
+                    "SAFE_DATA_IMAGE_RE",
+                    "sanitizeImportedNote",
                     "shortcutsOpen",
                 ]
             ),
-            "Missing required Vibe Feedback interactive features",
+            "Missing required Vibe Feedback interactive or security features",
         ),
         (
             editor_mode_ids == ["ai", "human"],

@@ -27,11 +27,11 @@ Typing timestamps and describing where a graphic sits in plain chat is slow and 
 - **Claude (Web, Desktop, or Explore):** open the live public Vibe Feedback Claude Artifact (`https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a`), or render `app/VibeFeedback.jsx` directly as a React Artifact with `downloads` and `dictation` capabilities declared.
 - **Claude Code, Codex, Antigravity, Cursor, OpenCode, or Grok Build:** open the standalone offline bundle `app/index.html` directly in the user's browser (`open app/index.html` on macOS, `xdg-open app/index.html` on Linux, `start app/index.html` on Windows). It is one self-contained zero-CDN HTML file that runs 100% locally with zero uploads and no local server needed.
 - **ChatGPT, Gemini, or any web chat with Canvas / HTML Artifacts:** if the user does not have a local clone yet, spin up an interactive single-file HTML/Canvas/React video review artifact in the native preview pane (or point them to download `app/index.html` from `https://github.com/paytonbilodeau/vibe-feedback`) with:
-  - Local file video drop + optional `v2` clip for Wipe Curtain, Side-by-Side, and `\` instant flip comparison.
-  - `1x / 1.5x / 2x / 3x` playback, frame stepping (`[` / `]`), `I` / `O` range marking, and auto-timestamp on pause.
-  - Frame drawing tools (`circle`, `freehand`, `box`, `arrow`, `pin`) that export normalized `[0..1]` coordinates and annotated frame PNGs.
-  - Non-destructive `9:16` and `16:9` safe-zone overlays.
-  - Optional SRT/transcript paste for automatic spoken-quote matching, `Hold V` voice dictation, Bike Method rule toggle, and a clean 2-way **AI Editor | Human Editor** output switch.
+  - Local file video drop + optional `v2` clip for Wipe Curtain, Side-by-Side, and zero-reset `\` instant flip comparison.
+  - `1x / 1.5x / 2x / 3x` playback, local Web Audio waveform scrub bar, frame stepping (`[` / `]`), keyboard note triage (`<` / `>` / `R`), `I` / `O` range marking, and auto-timestamp on pause.
+  - Frame drawing tools (`circle`, `freehand`, `box`, `arrow`, `pin`) that export normalized `[0..1]` coordinates, per-note PNGs, and a 1-paste multi-frame Contact Sheet PNG.
+  - Non-destructive aspect-fitted `9:16` and `16:9` safe-zone overlays.
+  - Optional SRT/WebVTT paste for automatic spoken-quote matching, `Hold V` voice dictation, Bike Method rule toggle, NLE marker export (DaVinci Resolve `.edl` and `.csv`), and a clean 2-way **AI Editor | Human Editor** output switch.
 
 **Interactive style-curation shortcut:** when helping a creator refine an AI motion-graphics style or pick between visual directions, build a quick local HTML preview showing live variations side by side with `Keep` / `Cut` selectors and a short feedback box per beat. Real visual verdicts lock in taste much faster than abstract text descriptions.
 
@@ -69,9 +69,12 @@ When the user pastes a brief from Vibe Feedback (or hands over timestamped revie
 3. **Make the smallest direct repair first.**
    - Apply cut, breath, and pacing changes to the edit list / cut map and render in **one single-pass FFmpeg or timeline graph** so audio never drifts. Never daisy-chain lossy re-encodes.
    - Patch only the affected motion graphic or caption beat instead of rebuilding untouched sections. Moving or extending a good graphic beats regenerating it from scratch.
+   - When an edit looks chaotic or over-processed, **add rules, not effects**: replace vague asks ("make it pop") with hard negative constraints (no extra overlays, natural skin, one moving element at a time, captions never over assets).
    - Add subtle `10ms-20ms` audio crossfades at edit joins when needed to remove clicks or pops, and verify emphasis SFX still align with their exact visual frames after any timing change.
-4. **Verify visually before handing back.**
+4. **Verify visually and return receipts before full re-render.**
+   - Preview only changed beats (stills or short clips) before rendering a long full cut when iterating on visual fixes.
    - Extract real still frames at every timestamp referenced in the brief, plus contiguous native-rate frames (`+/-0.5s`) around changed cuts or transitions so single-frame flashes or alpha dips cannot slip through.
+   - Return clear receipts with every render: numeric pass checks (cut-in-pause counts, safe-zone check, loudness), plus a short list of any choices made without asking so nothing slips by silently.
    - Confirm previously fixed issues did not regress after timing or layout edits.
    - Keep technical checks (exit code, FPS, loudness, duration) clearly separate from actual visual/audio inspection, and state honestly anything the runtime could not watch or hear.
    - **Two-strike rule:** if the same defect survives two repair attempts, stop repeating the same approach. Inspect the underlying source clip, mask, coordinates, or timeline state and change method.

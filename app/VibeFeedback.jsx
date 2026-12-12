@@ -35,6 +35,10 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  ChevronDown,
+  LayoutGrid,
+  FileSpreadsheet,
+  Clapperboard,
 } from "lucide-react";
 
 const QUICK_CHIPS = [
@@ -77,6 +81,29 @@ const SPEEDS = [1, 1.5, 2, 3];
 
 const MARK_COLORS = ["#72DFA5", "#FF4D4D", "#FBBF24", "#FFFFFF"];
 
+const MAX_TRANSCRIPT_CHARS = 500000;
+const MAX_TRANSCRIPT_ENTRIES = 5000;
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+const MAX_IMPORT_NOTES = 500;
+const MAX_IMPORT_PNG_CHARS = 6 * 1024 * 1024;
+const MAX_WAVEFORM_FILE_BYTES = 350 * 1024 * 1024;
+
+const VALID_CATEGORY_IDS = new Set(CATEGORIES.map((c) => c.id));
+const VALID_MARK_KINDS = new Set(DRAW_TOOLS.map((t) => t.id));
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+const RESOLVE_MARKER_COLORS = {
+  cut: "ResolveColorMint",
+  pacing: "ResolveColorGreen",
+  audio: "ResolveColorCyan",
+  color: "ResolveColorYellow",
+  motion: "ResolveColorBlue",
+  caption: "ResolveColorPink",
+  style: "ResolveColorPurple",
+  other: "ResolveColorCream",
+};
+
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return "00:00.0";
   const mins = Math.floor(sec / 60);
@@ -86,26 +113,42 @@ function formatTime(sec) {
   return `${String(mins).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${tenths}`;
 }
 
+function formatSmpte(sec, fps = 30, hourOffset = 1) {
+  const safe = Number.isFinite(sec) && sec >= 0 ? sec : 0;
+  const totalFrames = Math.max(0, Math.round(safe * fps));
+  const ff = totalFrames % fps;
+  const totalSec = Math.floor(totalFrames / fps);
+  const ss = totalSec % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const mm = totalMin % 60;
+  const hh = hourOffset + Math.floor(totalMin / 60);
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}:${String(ff).padStart(2, "0")}`;
+}
+
 function parseSrtOrTranscript(raw) {
-  const text = (raw || "").trim();
+  const bounded = typeof raw === "string" ? raw.slice(0, MAX_TRANSCRIPT_CHARS) : "";
+  const text = bounded.trim();
   if (!text) return [];
   const entries = [];
-  const srtBlocks = text.split(/\r?\n\r?\n+/);
+  const blocks = text.split(/\r?\n\r?\n+/);
+  // Supports both SRT (HH:MM:SS,mmm) and WebVTT (HH:MM:SS.mmm or MM:SS.mmm)
   const tsRegex =
-    /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/;
-  for (const block of srtBlocks) {
+    /(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})/;
+  for (const block of blocks) {
+    if (entries.length >= MAX_TRANSCRIPT_ENTRIES) break;
     const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length || /^WEBVTT\b/i.test(lines[0]) || /^NOTE\b/i.test(lines[0])) continue;
     const tsLineIdx = lines.findIndex((l) => tsRegex.test(l));
     if (tsLineIdx !== -1) {
       const m = lines[tsLineIdx].match(tsRegex);
       if (m) {
         const start =
-          Number(m[1]) * 3600 +
+          Number(m[1] || 0) * 3600 +
           Number(m[2]) * 60 +
           Number(m[3]) +
           Number(m[4].padEnd(3, "0")) / 1000;
         const end =
-          Number(m[5]) * 3600 +
+          Number(m[5] || 0) * 3600 +
           Number(m[6]) * 60 +
           Number(m[7]) +
           Number(m[8].padEnd(3, "0")) / 1000;
@@ -113,27 +156,377 @@ function parseSrtOrTranscript(raw) {
           .slice(tsLineIdx + 1)
           .join(" ")
           .replace(/<[^>]+>/g, "")
-          .trim();
-        if (spoken) entries.push({ start, end, text: spoken });
+          .trim()
+          .slice(0, 500);
+        if (spoken && Number.isFinite(start) && Number.isFinite(end)) {
+          entries.push({ start, end: Math.max(start, end), text: spoken });
+        }
       }
     }
   }
   if (entries.length > 0) return entries;
 
-  // Fallback for [MM:SS] or MM:SS timestamped lines
-  const lineRegex = /^\[?(\d{1,2}):(\d{2})(?:\.(\d{1,2}))?\]?\s*[-:]?\s*(.+)$/;
+  // Fallback for [MM:SS] or MM:SS.dd timestamped lines
+  const lineRegex = /^\[?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]?\s*[-:]?\s*(.+)$/;
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0; i < lines.length && entries.length < MAX_TRANSCRIPT_ENTRIES; i++) {
     const m = lines[i].match(lineRegex);
     if (m) {
-      const start = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / 10 : 0);
-      entries.push({ start, end: start + 4, text: m[4].trim() });
+      const frac = m[3] ? Number(`0.${m[3]}`) : 0;
+      const start = Number(m[1]) * 60 + Number(m[2]) + frac;
+      const spoken = m[4].trim().slice(0, 500);
+      if (spoken && Number.isFinite(start)) {
+        entries.push({ start, end: start + 4, text: spoken });
+      }
     }
   }
   for (let i = 0; i < entries.length - 1; i++) {
     entries[i].end = Math.max(entries[i].start + 0.5, entries[i + 1].start);
   }
   return entries;
+}
+
+function sanitizeImportedMarks(rawMarks) {
+  if (!Array.isArray(rawMarks)) return [];
+  const clean = [];
+  for (const m of rawMarks.slice(0, 50)) {
+    if (!m || typeof m !== "object") continue;
+    const kind = VALID_MARK_KINDS.has(m.kind) ? m.kind : null;
+    if (!kind || !Array.isArray(m.points) || !m.points.length) continue;
+    const pts = [];
+    for (const p of m.points.slice(0, 500)) {
+      if (!p || typeof p !== "object") continue;
+      const x = Number(p.x);
+      const y = Number(p.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      pts.push({
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y)),
+      });
+    }
+    if (!pts.length) continue;
+    const color =
+      typeof m.color === "string" && SAFE_HEX_COLOR_RE.test(m.color) ? m.color : "#72DFA5";
+    clean.push({
+      id: typeof m.id === "string" && m.id.trim() ? m.id.slice(0, 64) : `mark-${clean.length}`,
+      kind,
+      color,
+      points: pts,
+    });
+  }
+  return clean;
+}
+
+function sanitizeImportedNote(raw, idx, usedIds) {
+  if (!raw || typeof raw !== "object") return null;
+  const rawTs = Number(raw.timestampSec);
+  const timestampSec = Number.isFinite(rawTs) && rawTs >= 0 ? Number(rawTs.toFixed(2)) : 0;
+  const rawEnd = raw.endTimestampSec != null ? Number(raw.endTimestampSec) : null;
+  const endTimestampSec =
+    rawEnd !== null && Number.isFinite(rawEnd) && rawEnd > timestampSec + 0.1
+      ? Number(rawEnd.toFixed(2))
+      : null;
+
+  let id =
+    typeof raw.id === "string" && raw.id.trim()
+      ? raw.id.trim().slice(0, 80)
+      : `imported-${Date.now()}-${idx}`;
+  while (usedIds.has(id)) {
+    id = `${id}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+  }
+  usedIds.add(id);
+
+  const category = VALID_CATEGORY_IDS.has(raw.category) ? raw.category : "other";
+  const text =
+    typeof raw.text === "string" && raw.text.trim()
+      ? raw.text.trim().slice(0, 2000)
+      : "Imported note";
+  const spokenQuote =
+    typeof raw.spokenQuote === "string" && raw.spokenQuote.trim()
+      ? raw.spokenQuote.trim().slice(0, 500)
+      : undefined;
+
+  // Strictly block external URLs, SVG, or script schemes inside imported annotatedPng
+  const annotatedPng =
+    typeof raw.annotatedPng === "string" &&
+    raw.annotatedPng.length <= MAX_IMPORT_PNG_CHARS &&
+    SAFE_DATA_IMAGE_RE.test(raw.annotatedPng)
+      ? raw.annotatedPng
+      : null;
+
+  let bikeMethod = null;
+  if (raw.bikeMethod && typeof raw.bikeMethod === "object") {
+    const whatFailed =
+      typeof raw.bikeMethod.whatFailed === "string"
+        ? raw.bikeMethod.whatFailed.trim().slice(0, 600)
+        : "";
+    const whyItHurts =
+      typeof raw.bikeMethod.whyItHurts === "string"
+        ? raw.bikeMethod.whyItHurts.trim().slice(0, 600)
+        : "";
+    const invariantRule =
+      typeof raw.bikeMethod.invariantRule === "string"
+        ? raw.bikeMethod.invariantRule.trim().slice(0, 600)
+        : "";
+    if (whatFailed || whyItHurts || invariantRule) {
+      bikeMethod = { whatFailed, whyItHurts, invariantRule };
+    }
+  }
+
+  return {
+    id,
+    timestampSec,
+    endTimestampSec,
+    spokenQuote,
+    category,
+    text,
+    marks: sanitizeImportedMarks(raw.marks),
+    annotatedPng,
+    bikeMethod,
+    promotedToRule: Boolean(raw.promotedToRule),
+    resolved: Boolean(raw.resolved),
+    createdAt:
+      typeof raw.createdAt === "string" && raw.createdAt.length <= 40
+        ? raw.createdAt
+        : new Date().toISOString(),
+  };
+}
+
+function buildResolveEdl(notesList, videoTitle) {
+  const cleanTitle = String(videoTitle || "Vibe Feedback Markers")
+    .replace(/[^\w\s.-]/g, "")
+    .trim()
+    .slice(0, 64) || "Vibe Feedback Markers";
+  const lines = [`TITLE: ${cleanTitle}`, "FCM: NON-DROP FRAME", ""];
+  notesList.forEach((n, idx) => {
+    const num = String(idx + 1).padStart(3, "0");
+    const fps = 30;
+    const startTc = formatSmpte(n.timestampSec, fps, 1);
+    const durFrames =
+      n.endTimestampSec && n.endTimestampSec > n.timestampSec
+        ? Math.max(1, Math.round((n.endTimestampSec - n.timestampSec) * fps))
+        : 1;
+    const endTc = formatSmpte(n.timestampSec + durFrames / fps, fps, 1);
+    const color = RESOLVE_MARKER_COLORS[n.category] || "ResolveColorMint";
+    const safeNote = String(n.text || "")
+      .replace(/[\r\n|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 220);
+    const safeQuote = n.spokenQuote
+      ? ` "${String(n.spokenQuote).replace(/[\r\n|]+/g, " ").trim().slice(0, 80)}"`
+      : "";
+    const label = `[${n.category.toUpperCase()}] ${safeNote}${safeQuote}`;
+    lines.push(`${num}  001      V     C        ${startTc} ${endTc} ${startTc} ${endTc}`);
+    lines.push(` |C:${color} |M:${label} |D:${durFrames}`);
+    lines.push("");
+  });
+  return lines.join("\n");
+}
+
+function csvCell(val) {
+  let s = String(val ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  // Neutralize spreadsheet formula injection (=, +, -, @, tab)
+  if (/^[=+\-@\t]/.test(s)) {
+    s = `'${s}`;
+  }
+  if (/[",\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function buildMarkersCsv(notesList) {
+  const header = [
+    "Index",
+    "Timecode",
+    "End",
+    "Seconds",
+    "Category",
+    "Status",
+    "Spoken Quote",
+    "Note",
+    "Rule",
+  ];
+  const rows = [header.join(",")];
+  notesList.forEach((n, idx) => {
+    const ruleText = n.promotedToRule ? n.bikeMethod?.invariantRule || n.text : "";
+    rows.push(
+      [
+        idx + 1,
+        formatTime(n.timestampSec),
+        n.endTimestampSec ? formatTime(n.endTimestampSec) : "",
+        Number(n.timestampSec || 0).toFixed(2),
+        n.category,
+        n.resolved ? "Resolved" : "Open",
+        n.spokenQuote || "",
+        n.text || "",
+        ruleText,
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+  });
+  return rows.join("\n");
+}
+
+async function buildContactSheetPng(notesList, videoTitle) {
+  const items = notesList.filter((n) => Boolean(n.annotatedPng));
+  if (!items.length) return null;
+
+  const loadImage = (src) =>
+    new Promise((resolve) => {
+      const img = new window.Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
+  const loaded = await Promise.all(
+    items.map(async (note, idx) => ({ note, idx, img: await loadImage(note.annotatedPng) }))
+  );
+  const valid = loaded.filter((x) => x.img);
+  if (!valid.length) return null;
+
+  const cols = valid.length === 1 ? 1 : 2;
+  const rows = Math.ceil(valid.length / cols);
+  const pad = 28;
+  const gap = 20;
+  const headerH = 66;
+  const tileW = 640;
+  const firstRatio = valid[0].img.naturalWidth / Math.max(1, valid[0].img.naturalHeight);
+  const imgH = Math.max(240, Math.min(420, Math.round(tileW / Math.max(0.56, Math.min(2.2, firstRatio)))));
+  const captionH = 74;
+  const tileH = imgH + captionH;
+
+  const sheetW = pad * 2 + cols * tileW + (cols - 1) * gap;
+  const sheetH = pad * 2 + headerH + rows * tileH + (rows - 1) * gap;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = sheetW;
+  canvas.height = sheetH;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#080A09";
+  ctx.fillRect(0, 0, sheetW, sheetH);
+
+  // Header
+  ctx.fillStyle = "#72DFA5";
+  ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Vibe Feedback Contact Sheet", pad, pad + 26);
+  ctx.fillStyle = "#9CA8A1";
+  ctx.font = "500 14px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText(
+    `${videoTitle || "Current Cut"}  |  ${valid.length} annotated ${valid.length === 1 ? "frame" : "frames"}`,
+    pad,
+    pad + 50
+  );
+
+  const drawWrapped = (text, x, y, maxW, lineH, maxLines) => {
+    const words = String(text || "").split(/\s+/);
+    let line = "";
+    let lineCount = 0;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxW && line) {
+        lineCount += 1;
+        if (lineCount >= maxLines) {
+          ctx.fillText(`${line.slice(0, Math.max(1, line.length - 1))}...`, x, y + (lineCount - 1) * lineH);
+          return;
+        }
+        ctx.fillText(line, x, y + (lineCount - 1) * lineH);
+        line = words[i];
+      } else {
+        line = test;
+      }
+    }
+    if (line && lineCount < maxLines) {
+      ctx.fillText(line, x, y + lineCount * lineH);
+    }
+  };
+
+  valid.forEach(({ note, idx, img }, pos) => {
+    const c = pos % cols;
+    const r = Math.floor(pos / cols);
+    const x = pad + c * (tileW + gap);
+    const y = pad + headerH + r * (tileH + gap);
+
+    ctx.fillStyle = "#111413";
+    ctx.strokeStyle = "#2A332F";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, tileW, tileH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fit image cleanly inside tile image area
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x + 1, y + 1, tileW - 2, imgH, [11, 11, 0, 0]);
+    ctx.clip();
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(x + 1, y + 1, tileW - 2, imgH);
+    const scale = Math.min((tileW - 2) / img.naturalWidth, imgH / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    const dx = x + 1 + (tileW - 2 - dw) / 2;
+    const dy = y + 1 + (imgH - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.restore();
+
+    const span = note.endTimestampSec
+      ? `${formatTime(note.timestampSec)} -> ${formatTime(note.endTimestampSec)}`
+      : formatTime(note.timestampSec);
+    ctx.fillStyle = "#72DFA5";
+    ctx.font = "700 13px ui-monospace, SFMono-Regular, monospace";
+    ctx.fillText(`#${idx + 1}  ${span}  [${note.category.toUpperCase()}]`, x + 14, y + imgH + 22);
+
+    ctx.fillStyle = "#F2F0EF";
+    ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+    drawWrapped(note.text, x + 14, y + imgH + 44, tileW - 28, 19, 2);
+  });
+
+  return canvas.toDataURL("image/png");
+}
+
+async function decodeAudioWaveformPeaks(file, bars = 180) {
+  if (!file || typeof file.arrayBuffer !== "function" || file.size > MAX_WAVEFORM_FILE_BYTES) {
+    return null;
+  }
+  const AudioCtx =
+    typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
+  if (!AudioCtx) return null;
+  let ctx = null;
+  try {
+    const buf = await file.arrayBuffer();
+    ctx = new AudioCtx();
+    const audioBuf = await ctx.decodeAudioData(buf.slice(0));
+    const ch = audioBuf.getChannelData(0);
+    if (!ch || !ch.length) return null;
+    const step = Math.max(1, Math.floor(ch.length / bars));
+    const peaks = new Array(bars);
+    let maxPeak = 0.001;
+    for (let i = 0; i < bars; i++) {
+      const start = i * step;
+      const end = Math.min(ch.length, start + step);
+      let peak = 0;
+      // Sample with stride on long tracks to keep decode snappy
+      const stride = Math.max(1, Math.floor((end - start) / 128));
+      for (let j = start; j < end; j += stride) {
+        const v = Math.abs(ch[j]);
+        if (v > peak) peak = v;
+      }
+      peaks[i] = peak;
+      if (peak > maxPeak) maxPeak = peak;
+    }
+    return peaks.map((p) => Math.max(0.06, Math.min(1, p / maxPeak)));
+  } catch {
+    return null;
+  } finally {
+    if (ctx && typeof ctx.close === "function") {
+      ctx.close().catch(() => {});
+    }
+  }
 }
 
 function findQuoteAtTime(entries, sec) {
@@ -406,6 +799,9 @@ export default function VibeFeedback() {
   const [notes, setNotes] = useState([]);
   const [hideResolved, setHideResolved] = useState(false);
   const [hoveredPinId, setHoveredPinId] = useState(null);
+  const [activeNoteId, setActiveNoteId] = useState(null);
+  const [waveformPeaks, setWaveformPeaks] = useState(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [activePromptTab, setActivePromptTab] = useState("feedback");
   const [editorMode, setEditorMode] = useState("ai");
   const [copiedId, setCopiedId] = useState(null);
@@ -422,8 +818,39 @@ export default function VibeFeedback() {
   const noteInputRef = useRef(null);
   const recognitionRef = useRef(null);
   const importJsonRef = useRef(null);
+  const exportMenuRef = useRef(null);
+  const videoUrlRef = useRef(null);
+  const compareUrlRef = useRef(null);
+  const waveformJobRef = useRef(0);
   // Claude artifact dictation capability: "pending" until resolved, then the namespace or null
   const claudeDictationRef = useRef("pending");
+
+  // Keep refs updated and revoke multi-GB blob URLs cleanly on unmount
+  useEffect(() => {
+    videoUrlRef.current = videoUrl;
+  }, [videoUrl]);
+
+  useEffect(() => {
+    compareUrlRef.current = compareUrl;
+  }, [compareUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+      if (compareUrlRef.current) URL.revokeObjectURL(compareUrlRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [exportMenuOpen]);
 
   // Keep the page background behind the app in step with the theme (no dark edges on overscroll in light mode)
   useEffect(() => {
@@ -467,7 +894,7 @@ export default function VibeFeedback() {
 
   useEffect(() => {
     redrawCanvas();
-  }, [redrawCanvas, videoUrl, compareView, flipToV2]);
+  }, [redrawCanvas, videoUrl, compareView, flipToV2, videoMeta]);
 
   useEffect(() => {
     const onResize = () => redrawCanvas();
@@ -490,7 +917,7 @@ export default function VibeFeedback() {
   }, [playbackRate]);
 
   useEffect(() => {
-    if (!compareUrl || compareView === "single") return;
+    if (!compareUrl) return undefined;
     let raf = 0;
     const tick = () => {
       const v = videoRef.current;
@@ -508,7 +935,7 @@ export default function VibeFeedback() {
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [compareUrl, compareView]);
+  }, [compareUrl, compareView, flipToV2]);
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
@@ -732,6 +1159,56 @@ export default function VibeFeedback() {
     }
   }, [videoUrl, currentTime, rangeStartSec, flashToast]);
 
+  const openNotes = useMemo(() => notes.filter((n) => !n.resolved), [notes]);
+  const visibleNotes = useMemo(
+    () => (hideResolved ? openNotes : notes),
+    [hideResolved, openNotes, notes]
+  );
+  const annotatedOpenCount = useMemo(
+    () => (openNotes.some((n) => n.annotatedPng) ? openNotes.filter((n) => n.annotatedPng).length : notes.filter((n) => n.annotatedPng).length),
+    [openNotes, notes]
+  );
+
+  const toggleResolved = useCallback((id) => {
+    setNotes((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, resolved: !n.resolved } : n))
+    );
+  }, []);
+
+  const jumpToNote = useCallback(
+    (note) => {
+      if (!note) return;
+      seekTo(note.timestampSec);
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+        syncCompare(note.timestampSec, false);
+      }
+      setDraftMarks(note.marks || []);
+      setActiveNoteId(note.id);
+    },
+    [seekTo, syncCompare]
+  );
+
+  const stepNote = useCallback(
+    (delta) => {
+      const list = visibleNotes;
+      if (!list.length) return;
+      const curIdx = list.findIndex((n) => n.id === activeNoteId);
+      let nextIdx;
+      if (curIdx === -1) {
+        nextIdx = delta > 0 ? 0 : list.length - 1;
+      } else {
+        nextIdx = (curIdx + delta + list.length) % list.length;
+      }
+      const target = list[nextIdx];
+      if (target) {
+        jumpToNote(target);
+        flashToast(`Note ${nextIdx + 1}/${list.length} @ ${formatTime(target.timestampSec)}`);
+      }
+    },
+    [visibleNotes, activeNoteId, jumpToNote, flashToast]
+  );
+
   // Keyboard shortcuts when not typing in an input
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -740,6 +1217,7 @@ export default function VibeFeedback() {
       if (e.key === "Escape") {
         if (shortcutsOpen) setShortcutsOpen(false);
         if (lightboxImage) setLightboxImage(null);
+        if (exportMenuOpen) setExportMenuOpen(false);
         return;
       }
       if (e.key === "?") {
@@ -751,6 +1229,12 @@ export default function VibeFeedback() {
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
+      } else if (e.key === "<" || e.key === "{") {
+        e.preventDefault();
+        stepNote(-1);
+      } else if (e.key === ">" || e.key === "}") {
+        e.preventDefault();
+        stepNote(1);
       } else if (e.key === "," || e.key === "[") {
         e.preventDefault();
         stepFrame(-1);
@@ -767,6 +1251,13 @@ export default function VibeFeedback() {
       } else if (e.key === "o" || e.key === "O") {
         e.preventDefault();
         markRangeOut();
+      } else if (e.key === "r" || e.key === "R") {
+        if (activeNoteId && notes.some((n) => n.id === activeNoteId)) {
+          e.preventDefault();
+          const cur = notes.find((n) => n.id === activeNoteId);
+          toggleResolved(activeNoteId);
+          flashToast(cur?.resolved ? "Reopened active note" : "Marked active note resolved");
+        }
       } else if (e.key === "\\") {
         if (compareUrl) {
           e.preventDefault();
@@ -816,15 +1307,21 @@ export default function VibeFeedback() {
   }, [
     togglePlay,
     stepFrame,
+    stepNote,
     seekTo,
     currentTime,
     compareUrl,
     shortcutsOpen,
     lightboxImage,
+    exportMenuOpen,
     markRangeIn,
     markRangeOut,
     startDictation,
     stopDictation,
+    activeNoteId,
+    notes,
+    toggleResolved,
+    flashToast,
   ]);
 
   const handleVideoFile = (file, isCompare = false) => {
@@ -840,37 +1337,53 @@ export default function VibeFeedback() {
       if (videoUrl) URL.revokeObjectURL(videoUrl);
       setVideoUrl(url);
       setVideoName(file.name);
+      setIsPlaying(false);
       setCurrentTime(0);
+      setDuration(0);
       setDraftMarks([]);
       setRangeStartSec(null);
       setRangeEndSec(null);
+      setWaveformPeaks(null);
+      const jobId = waveformJobRef.current + 1;
+      waveformJobRef.current = jobId;
+      decodeAudioWaveformPeaks(file).then((peaks) => {
+        if (waveformJobRef.current === jobId && peaks) {
+          setWaveformPeaks(peaks);
+        }
+      });
     }
   };
 
   const handleImportJson = async (file) => {
     if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      flashToast("JSON file is too large (25 MB limit).");
+      return;
+    }
     try {
       const parsed = JSON.parse(await file.text());
-      const incoming = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.notes) ? parsed.notes : [];
+      const incoming = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.notes)
+          ? parsed.notes
+          : [];
       if (!incoming.length) {
         flashToast("No notes found in JSON file.");
         return;
       }
-      if (parsed?.video?.goal) setProjectGoal(String(parsed.video.goal));
-      const normalized = incoming.map((n, i) => ({
-        id: n.id || `imported-${Date.now()}-${i}`,
-        timestampSec: Number(n.timestampSec || 0),
-        endTimestampSec: n.endTimestampSec != null ? Number(n.endTimestampSec) : null,
-        spokenQuote: n.spokenQuote || undefined,
-        category: n.category || "other",
-        text: String(n.text || "Imported note"),
-        marks: Array.isArray(n.marks) ? n.marks : [],
-        annotatedPng: n.annotatedPng || null,
-        bikeMethod: n.bikeMethod || null,
-        promotedToRule: Boolean(n.promotedToRule),
-        resolved: Boolean(n.resolved),
-        createdAt: n.createdAt || new Date().toISOString(),
-      }));
+      if (typeof parsed?.video?.goal === "string" && parsed.video.goal.trim()) {
+        setProjectGoal(parsed.video.goal.trim().slice(0, 300));
+      }
+      const usedIds = new Set(notes.map((n) => n.id));
+      const normalized = [];
+      for (let i = 0; i < Math.min(incoming.length, MAX_IMPORT_NOTES); i++) {
+        const clean = sanitizeImportedNote(incoming[i], i, usedIds);
+        if (clean) normalized.push(clean);
+      }
+      if (!normalized.length) {
+        flashToast("No valid notes found in JSON file.");
+        return;
+      }
       setNotes((prev) =>
         [...prev, ...normalized].sort((a, b) => a.timestampSec - b.timestampSec)
       );
@@ -888,7 +1401,7 @@ export default function VibeFeedback() {
     setWipePct(pct);
   };
 
-  // Generate a quick synthetic 10s sample video right in the browser for Claude Explore visitors
+  // Generate a quick synthetic 4s sample video right in the browser for Claude Explore visitors
   const loadDemoSession = async () => {
     if (demoLoading) return;
     setDemoLoading(true);
@@ -909,6 +1422,47 @@ export default function VibeFeedback() {
       const done = new Promise((resolve) => {
         rec.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
       });
+
+      const initialMarks = [
+        {
+          id: "m1",
+          kind: "circle",
+          color: "#72DFA5",
+          points: [
+            { x: 0.58, y: 0.19 },
+            { x: 0.94, y: 0.61 },
+          ],
+        },
+      ];
+      const secondMarks = [
+        {
+          id: "m2",
+          kind: "box",
+          color: "#FBBF24",
+          points: [
+            { x: 0.21, y: 0.86 },
+            { x: 0.79, y: 0.97 },
+          ],
+        },
+      ];
+
+      let demoPng1 = null;
+      let demoPng2 = null;
+      const snapshotSample = (marks, ts) => {
+        const snap = document.createElement("canvas");
+        snap.width = off.width;
+        snap.height = off.height;
+        const sctx = snap.getContext("2d");
+        sctx.drawImage(off, 0, 0);
+        for (const mk of marks) drawMarkOnContext(sctx, mk, snap.width, snap.height);
+        sctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+        sctx.fillRect(14, 14, 128, 30);
+        sctx.fillStyle = "#72DFA5";
+        sctx.font = "600 14px ui-monospace, SFMono-Regular, monospace";
+        sctx.fillText(formatTime(ts), 24, 34);
+        return snap.toDataURL("image/png");
+      };
+
       rec.start();
       const totalFrames = 120; // ~4 seconds quick render
       for (let f = 0; f < totalFrames; f++) {
@@ -962,6 +1516,9 @@ export default function VibeFeedback() {
         ctx.font = "600 20px system-ui, sans-serif";
         ctx.fillText("Instead, pause right where the pacing dips", 260, 505);
 
+        if (f === 18) demoPng1 = snapshotSample(initialMarks, 0.6);
+        if (f === 45) demoPng2 = snapshotSample(secondMarks, 1.5);
+
         await new Promise((r) => setTimeout(r, 16));
       }
       rec.stop();
@@ -971,18 +1528,17 @@ export default function VibeFeedback() {
       setVideoUrl(url);
       setVideoName("sample-ai-edit-v1.webm");
       setTranscriptRaw(SAMPLE_SRT);
-      const initialMarks = [
-        {
-          id: "m1",
-          kind: "circle",
-          color: "#72DFA5",
-          points: [
-            { x: 0.58, y: 0.19 },
-            { x: 0.94, y: 0.61 },
-          ],
-        },
-      ];
+      // Sample waveform preview showing speech bursts + dead-air dip
+      waveformJobRef.current += 1;
+      setWaveformPeaks(
+        Array.from({ length: 140 }, (_, i) => {
+          const p = i / 140;
+          if ((p > 0.34 && p < 0.42) || (p > 0.72 && p < 0.78)) return 0.1;
+          return Math.max(0.16, Math.min(0.95, 0.45 + 0.35 * Math.sin(i * 0.7) * Math.cos(i * 0.23) + 0.15 * Math.sin(i * 1.9)));
+        })
+      );
       setDraftMarks(initialMarks);
+      setActiveNoteId("demo-1");
       setNotes([
         {
           id: "demo-1",
@@ -992,7 +1548,7 @@ export default function VibeFeedback() {
           category: "motion",
           text: "Hold the 3.9x stat card 0.8s longer and stop the idle horizontal drift.",
           marks: initialMarks,
-          annotatedPng: null,
+          annotatedPng: demoPng1,
           bikeMethod: {
             whatFailed: "Stat card drifted sideways while speaker was mid-clause",
             whyItHurts: "Pulls eye away from the number before viewer finishes reading it",
@@ -1008,18 +1564,8 @@ export default function VibeFeedback() {
           spokenQuote: "Instead, pause right where the pacing dips, circle the exact spot,",
           category: "caption",
           text: "Lift bottom captions up into the safe zone by 64px so platform bars do not cover them.",
-          marks: [
-            {
-              id: "m2",
-              kind: "box",
-              color: "#FBBF24",
-              points: [
-                { x: 0.21, y: 0.86 },
-                { x: 0.79, y: 0.97 },
-              ],
-            },
-          ],
-          annotatedPng: null,
+          marks: secondMarks,
+          annotatedPng: demoPng2,
           bikeMethod: null,
           promotedToRule: false,
           resolved: false,
@@ -1035,7 +1581,9 @@ export default function VibeFeedback() {
 
   // Capture current paused frame + marks as PNG dataURL
   const captureAnnotatedFrame = useCallback(() => {
-    const v = videoRef.current;
+    const useCompare =
+      compareView === "single" && flipToV2 && compareUrl && compareVideoRef.current?.videoWidth;
+    const v = useCompare ? compareVideoRef.current : videoRef.current;
     if (!v || !v.videoWidth || !v.videoHeight) return null;
     try {
       const off = document.createElement("canvas");
@@ -1058,7 +1606,7 @@ export default function VibeFeedback() {
     } catch {
       return null;
     }
-  }, [draftMarks, currentTime]);
+  }, [draftMarks, currentTime, compareView, flipToV2, compareUrl]);
 
   const getNormalizedPoint = (e) => {
     const canvas = canvasRef.current;
@@ -1150,6 +1698,7 @@ export default function VibeFeedback() {
     };
 
     setNotes((prev) => [...prev, entry].sort((a, b) => a.timestampSec - b.timestampSec));
+    setActiveNoteId(entry.id);
     setNoteText("");
     setDraftMarks([]);
     setRangeStartSec(null);
@@ -1163,26 +1712,13 @@ export default function VibeFeedback() {
 
   const removeNote = (id) => {
     setNotes((prev) => prev.filter((n) => n.id !== id));
+    setActiveNoteId((cur) => (cur === id ? null : cur));
   };
 
   const togglePromoteRule = (id) => {
     setNotes((prev) =>
       prev.map((n) => (n.id === id ? { ...n, promotedToRule: !n.promotedToRule } : n))
     );
-  };
-
-  const toggleResolved = (id) => {
-    setNotes((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, resolved: !n.resolved } : n))
-    );
-  };
-
-  const jumpToNote = (note) => {
-    seekTo(note.timestampSec);
-    if (videoRef.current && !videoRef.current.paused) {
-      videoRef.current.pause();
-    }
-    setDraftMarks(note.marks || []);
   };
 
   // Resolve Claude downloads capability early so clicks save immediately
@@ -1215,9 +1751,10 @@ export default function VibeFeedback() {
   };
 
   const downloadJsonExport = async () => {
+    setExportMenuOpen(false);
     const payload = {
       tool: "Vibe Feedback",
-      schemaVersion: "1.0.0",
+      schemaVersion: "1.1.0",
       exportedAt: new Date().toISOString(),
       video: {
         name: videoName || "untitled-video",
@@ -1236,6 +1773,7 @@ export default function VibeFeedback() {
         marks: n.marks,
         bikeMethod: n.bikeMethod,
         promotedToRule: n.promotedToRule,
+        resolved: Boolean(n.resolved),
       })),
     };
     const json = JSON.stringify(payload, null, 2);
@@ -1256,18 +1794,66 @@ export default function VibeFeedback() {
     flashToast("Downloads restricted in shared viewer: JSON copied to clipboard");
   };
 
-  const openNotes = useMemo(() => notes.filter((n) => !n.resolved), [notes]);
-  const visibleNotes = useMemo(
-    () => (hideResolved ? openNotes : notes),
-    [hideResolved, openNotes, notes]
-  );
+  const downloadEdlExport = async () => {
+    setExportMenuOpen(false);
+    const targetNotes = openNotes.length ? openNotes : notes;
+    if (!targetNotes.length) return;
+    const base = (videoName || "vibe-feedback").replace(/\.[^.]+$/, "");
+    const edl = buildResolveEdl(targetNotes, base);
+    const filename = `${base}-resolve-markers.edl`;
+    const outcome = await saveViaClaudeOrAnchor(filename, edl, () => {
+      const blob = new Blob([edl], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      return { href: url, revoke: () => URL.revokeObjectURL(url) };
+    });
+    if (outcome === "saved" || outcome === "anchor") {
+      flashToast(`Saved ${filename} (Resolve: Import Timeline Markers from EDL)`);
+      return;
+    }
+    if (outcome === "declined" || outcome === "rate_limited") return;
+    await copyText(edl, "edl");
+    flashToast("Resolve EDL markers copied to clipboard");
+  };
+
+  const downloadCsvExport = async () => {
+    setExportMenuOpen(false);
+    const targetNotes = hideResolved ? openNotes : notes;
+    if (!targetNotes.length) return;
+    const base = (videoName || "vibe-feedback").replace(/\.[^.]+$/, "");
+    const csv = buildMarkersCsv(targetNotes);
+    const filename = `${base}-markers.csv`;
+    const outcome = await saveViaClaudeOrAnchor(filename, csv, () => {
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      return { href: url, revoke: () => URL.revokeObjectURL(url) };
+    });
+    if (outcome === "saved" || outcome === "anchor") {
+      flashToast(`Saved ${filename}`);
+      return;
+    }
+    if (outcome === "declined" || outcome === "rate_limited") return;
+    await copyText(csv, "csv");
+    flashToast("CSV markers copied to clipboard");
+  };
+
+  const downloadContactSheetExport = async () => {
+    setExportMenuOpen(false);
+    const sourceNotes = openNotes.some((n) => n.annotatedPng) ? openNotes : notes;
+    const sheetUrl = await buildContactSheetPng(sourceNotes, videoName || "Current Cut");
+    if (!sheetUrl) {
+      flashToast("Draw on at least one frame to export a contact sheet.");
+      return;
+    }
+    const base = (videoName || "vibe-feedback").replace(/\.[^.]+$/, "");
+    await downloadPng(sheetUrl, `${base}-contact-sheet.png`);
+  };
 
   const masterFeedbackPrompt = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     const introLine =
       editorMode === "human"
         ? "Please address the open timestamped revision notes below on the next cut and confirm each timecode when exported."
-        : "Apply every open timestamped fix below in one pass. Keep cuts single-pass so audio never drifts, inspect changed beats before finishing, and report what changed at each timestamp.";
+        : "Apply every open timestamped fix below in one pass. Keep cuts single-pass so audio never drifts, keep untouched sections intact, preview only changed beats/stills before full re-render, and return numeric verification checks plus any choices made without asking.";
     const header = [
       `# Video Revision Brief: ${videoName || "Current Cut"}`,
       `Date: ${today}`,
@@ -1419,7 +2005,10 @@ export default function VibeFeedback() {
                   type="file"
                   accept="video/*"
                   className="hidden"
-                  onChange={(e) => handleVideoFile(e.target.files?.[0], true)}
+                  onChange={(e) => {
+                    handleVideoFile(e.target.files?.[0], true);
+                    e.target.value = "";
+                  }}
                 />
               </label>
             )}
@@ -1502,7 +2091,7 @@ export default function VibeFeedback() {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2 text-xs font-medium">
                 <FileText className={`w-3.5 h-3.5 ${t.mintText}`} />
-                <span>Optional SRT / Timestamped Transcript (auto-quotes the spoken line when you pause)</span>
+                <span>Optional SRT / WebVTT / Timestamped Transcript (auto-quotes the spoken line when you pause)</span>
               </div>
               <button
                 onClick={() => setTranscriptOpen(false)}
@@ -1515,7 +2104,7 @@ export default function VibeFeedback() {
               value={transcriptRaw}
               onChange={(e) => setTranscriptRaw(e.target.value)}
               rows={4}
-              placeholder="Paste .srt subtitles or [00:12] timestamped lines here..."
+              placeholder="Paste .srt, .vtt subtitles, or [00:12] timestamped lines here..."
               className={`w-full rounded-lg border px-3 py-2 text-xs font-mono outline-none ${t.input}`}
             />
           </div>
@@ -1551,7 +2140,10 @@ export default function VibeFeedback() {
                       type="file"
                       accept="video/*"
                       className="hidden"
-                      onChange={(e) => handleVideoFile(e.target.files?.[0], false)}
+                      onChange={(e) => {
+                        handleVideoFile(e.target.files?.[0], false);
+                        e.target.value = "";
+                      }}
                     />
                   </label>
 
@@ -1569,21 +2161,34 @@ export default function VibeFeedback() {
               <div>
                 {/* Video + Canvas Stage */}
                 <div
-                  ref={wipeStageRef}
                   onPointerMove={(e) => {
                     if (isDraggingWipe) updateWipeFromPointer(e.clientX);
                   }}
                   onPointerUp={() => setIsDraggingWipe(false)}
                   onPointerLeave={() => setIsDraggingWipe(false)}
                   className={`relative bg-black select-none ${
-                    compareView === "side" && compareUrl ? "grid grid-cols-2 gap-0.5" : ""
+                    compareView === "side" && compareUrl
+                      ? "grid grid-cols-2 gap-0.5"
+                      : "flex items-center justify-center"
                   }`}
                 >
-                  <div className="relative w-full">
+                  <div
+                    ref={wipeStageRef}
+                    style={
+                      compareView === "side" && compareUrl
+                        ? undefined
+                        : {
+                            width: `min(100%, ${((430 * (videoMeta.width || 16)) / Math.max(1, videoMeta.height || 9)).toFixed(1)}px)`,
+                            aspectRatio: `${videoMeta.width || 16} / ${videoMeta.height || 9}`,
+                            maxHeight: "430px",
+                          }
+                    }
+                    className={`relative ${compareView === "side" && compareUrl ? "w-full" : ""}`}
+                  >
                     <video
                       ref={videoRef}
-                      src={compareView === "single" && flipToV2 && compareUrl ? compareUrl : videoUrl}
-                      className="w-full max-h-[430px] object-contain bg-black block"
+                      src={videoUrl}
+                      className={`w-full ${compareView === "side" && compareUrl ? "max-h-[430px]" : "h-full"} object-contain bg-black block`}
                       playsInline
                       onClick={() => {
                         if (!drawEnabled) togglePlay();
@@ -1601,17 +2206,31 @@ export default function VibeFeedback() {
                       onPause={() => setIsPlaying(false)}
                     />
 
-                    {/* Wipe Curtain Overlay */}
+                    {/* Instant v2 Flip & Wipe Curtain Overlay (zero reload flash) */}
+                    {compareUrl && compareView !== "side" && (
+                      <video
+                        ref={compareVideoRef}
+                        src={compareUrl}
+                        muted
+                        playsInline
+                        style={
+                          compareView === "wipe"
+                            ? { clipPath: `inset(0 ${100 - wipePct}% 0 0)` }
+                            : undefined
+                        }
+                        className={`absolute inset-0 w-full h-full object-contain bg-black pointer-events-none ${
+                          compareView === "wipe"
+                            ? "opacity-100"
+                            : flipToV2
+                              ? "opacity-100"
+                              : "opacity-0"
+                        }`}
+                      />
+                    )}
+
+                    {/* Wipe Curtain Handle */}
                     {compareView === "wipe" && compareUrl && (
                       <>
-                        <video
-                          ref={compareVideoRef}
-                          src={compareUrl}
-                          muted
-                          playsInline
-                          style={{ clipPath: `inset(0 ${100 - wipePct}% 0 0)` }}
-                          className="absolute inset-0 w-full h-full max-h-[430px] object-contain bg-black pointer-events-none"
-                        />
                         <div
                           onPointerDown={(e) => {
                             e.preventDefault();
@@ -1719,16 +2338,40 @@ export default function VibeFeedback() {
                   )}
                 </div>
 
-                {/* Scrub Timeline with In/Out Highlight + Hover Preview Note Pins */}
+                {/* Scrub Timeline with Local Audio Waveform + In/Out Highlight + Hover Preview Note Pins */}
                 <div className={`px-3.5 pt-3 pb-2 border-t ${t.surfaceAlt}`}>
-                  <div className="relative h-7 flex items-center">
+                  <div className={`relative ${waveformPeaks ? "h-10" : "h-7"} flex items-center`}>
+                    {waveformPeaks && waveformPeaks.length > 0 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-0 top-1 bottom-1 flex items-center gap-[1px] pointer-events-none rounded-md overflow-hidden px-0.5"
+                      >
+                        {waveformPeaks.map((amp, i) => {
+                          const pct = i / waveformPeaks.length;
+                          const played = duration > 0 && pct <= currentTime / duration;
+                          return (
+                            <span
+                              key={i}
+                              style={{ height: `${Math.round(amp * 100)}%` }}
+                              className={`flex-1 rounded-full transition-colors ${
+                                played
+                                  ? "bg-[#72DFA5]/55"
+                                  : dark
+                                    ? "bg-white/15"
+                                    : "bg-[#0F583D]/20"
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
                     {duration > 0 && rangeStartSec !== null && rangeEndSec !== null && rangeEndSec > rangeStartSec && (
                       <div
                         style={{
                           left: `${(rangeStartSec / duration) * 100}%`,
                           width: `${((rangeEndSec - rangeStartSec) / duration) * 100}%`,
                         }}
-                        className="absolute top-2.5 h-2 rounded-full bg-[#72DFA5]/35 border border-[#72DFA5]/70 pointer-events-none"
+                        className="absolute top-1.5 bottom-1.5 rounded-md bg-[#72DFA5]/25 border border-[#72DFA5]/70 pointer-events-none z-[5]"
                       />
                     )}
                     <input
@@ -1896,7 +2539,10 @@ export default function VibeFeedback() {
                           type="file"
                           accept="video/*"
                           className="hidden"
-                          onChange={(e) => handleVideoFile(e.target.files?.[0], false)}
+                          onChange={(e) => {
+                            handleVideoFile(e.target.files?.[0], false);
+                            e.target.value = "";
+                          }}
                         />
                       </label>
                     </div>
@@ -2131,14 +2777,79 @@ export default function VibeFeedback() {
                   }}
                 />
                 {notes.length > 0 && (
-                  <button
-                    onClick={downloadJsonExport}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border ${t.chip}`}
-                    title="Export JSON compatible with Vibe Feedback and Vibe Edit"
-                  >
-                    {copiedId === "json" ? <Check className="w-3 h-3" /> : <Download className="w-3 h-3" />}
-                    <span>{copiedId === "json" ? "JSON Copied" : "JSON"}</span>
-                  </button>
+                  <div className="relative" ref={exportMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setExportMenuOpen((o) => !o)}
+                      aria-expanded={exportMenuOpen}
+                      aria-haspopup="menu"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border ${
+                        exportMenuOpen ? t.accentBtn : t.chip
+                      }`}
+                      title="Export JSON, DaVinci Resolve EDL markers, CSV, or 1-image Contact Sheet PNG"
+                    >
+                      {copiedId === "json" || copiedId === "edl" || copiedId === "csv" ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Download className="w-3 h-3" />
+                      )}
+                      <span>Export</span>
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                    {exportMenuOpen && (
+                      <div
+                        role="menu"
+                        className={`absolute right-0 mt-1.5 w-52 rounded-xl border shadow-xl p-1 z-30 ${t.surface}`}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={downloadJsonExport}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition ${
+                            dark ? "hover:bg-[#1C211F]" : "hover:bg-[#F2F0EF]"
+                          }`}
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span>Session JSON (.json)</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={downloadEdlExport}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition ${
+                            dark ? "hover:bg-[#1C211F]" : "hover:bg-[#F2F0EF]"
+                          }`}
+                        >
+                          <Clapperboard className="w-3.5 h-3.5 shrink-0" />
+                          <span>Resolve Markers (.edl)</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={downloadCsvExport}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition ${
+                            dark ? "hover:bg-[#1C211F]" : "hover:bg-[#F2F0EF]"
+                          }`}
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                          <span>Markers CSV (.csv)</span>
+                        </button>
+                        {annotatedOpenCount > 0 && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={downloadContactSheetExport}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition ${
+                              dark ? "hover:bg-[#1C211F]" : "hover:bg-[#F2F0EF]"
+                            }`}
+                          >
+                            <LayoutGrid className={`w-3.5 h-3.5 shrink-0 ${t.mintText}`} />
+                            <span>Contact Sheet ({annotatedOpenCount} PNG)</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -2157,8 +2868,12 @@ export default function VibeFeedback() {
                   <div
                     key={n.id}
                     className={`rounded-xl border p-2.5 transition ${t.surfaceAlt} ${
-                      n.resolved ? "opacity-55" : ""
-                    }`}
+                      activeNoteId === n.id
+                        ? dark
+                          ? "border-[#72DFA5]/70"
+                          : "border-[#0F583D]/65"
+                        : ""
+                    } ${n.resolved ? "opacity-55" : ""}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -2353,6 +3068,8 @@ export default function VibeFeedback() {
               {[
                 ["Space", "Play or pause video"],
                 ["[ / ] or , / .", "Step 1 frame back or forward"],
+                ["< / > (Shift + , / .)", "Jump to previous or next queued note"],
+                ["R", "Mark active queued note resolved or open"],
                 ["J / L", "Jump 5 seconds back or forward"],
                 ["I / O", "Mark range In and Out timestamps"],
                 ["\\", "Flip instantly between v1 and v2"],

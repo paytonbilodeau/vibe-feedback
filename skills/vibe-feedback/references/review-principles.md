@@ -15,7 +15,7 @@ Generalizable, production-tested review criteria for auditing AI-edited videos, 
 ## 2. Story, Hook, and Viewer Clarity
 
 - **Protect the hook before cutting takes:** identify the opening hook, tension, and promised payoff first. Never discard the creator's hook as "generic intro" just because a later line announces the steps.
-- **Align all three hook channels:** spoken opener, frame-1 visual (must communicate the topic on mute), and any opening text hook should promise the exact same thing.
+- **Align all three hook channels and mute-test variations:** spoken opener, frame-1 visual (must communicate the topic on mute), and any opening text hook should promise the exact same thing. When testing multiple hook variations, watch them on mute first so visual pull carries without audio.
 - **Run the audio-only clarity gate:** listen to (or read) the spoken track without looking at planned motion graphics. Flag the first ambiguous pronoun, unexplained jargon, or missing setup. Define unfamiliar tools, names, or concepts in plain words at or before first use. Graphics clarify a clear line; they never rescue a confusing script.
 - **Connect beats by cause and consequence:** each section or beat should answer the live question raised by the previous beat ("but" / "therefore", not "and then"). Cut repeated teasers that stall the actual payoff.
 - **Keep the spoken line fixed when judging visuals:** ask what a graphic, B-roll clip, or cutaway actually clarifies for the exact sentence being spoken. If it only decorates the screen without aiding understanding, cut it or return to the speaker.
@@ -47,6 +47,8 @@ Generalizable, production-tested review criteria for auditing AI-edited videos, 
 - **Vary visual grammar inside one brand style:** lay out key frames from a video (or a batch of shorts) side by side with the words removed. If every beat uses the exact same card-under-title template, redesign repeated beats to rotate mechanisms (diagrams, real screen captures, comparisons, progress rails, physical analogies) while keeping brand colors and typography consistent.
 - **Eliminate flash frames and template leftovers:** inspect contiguous frames (`+/-0.5s`) at native frame rate around every butt cut and transition to catch 1-frame leaks or alpha dips where the speaker flashes through. When duplicating a motion template, audit every inherited field (title spelling, numbers, logos, colors, outgoing state) so old copy never leaks into a new scene.
 - **Keep geometry clean:** arrows and callouts must earn their target by pointing at the exact proof being discussed. Connector lines must never cross cards, icons, or labels.
+- **When an edit drifts, add rules, not effects:** stacking extra glow, grain, cutouts, or frantic motion makes AI edits feel noisy. Correct messy drafts with hard negative constraints (natural skin, steady framing, one moving element at a time, captions never colliding with covers or assets) and inspect a multi-frame contact sheet of stills before rendering the full timeline.
+- **Read the receipts, not just the render:** require the AI editor to return numeric pass checks (cuts inside pauses, zero safe-zone collisions, target loudness), a list of unrequested choices it made without asking, and preview stills or short clips of only the changed beats before a full re-render.
 - **Avoid mechanical zooms:** punch-ins (`1.08x-1.15x`) should follow natural phrase boundaries and emphasis points, never fire mid-word or on a rigid timer.
 
 ---

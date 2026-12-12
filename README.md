@@ -87,13 +87,13 @@ Here is what the skill teaches your AI right out of the box:
 
 ## What Is Inside the App
 
-- **Fast review playback:** scrub at `1x`, `1.5x`, `2x`, or `3x`, step frame by frame with `[` and `]`, jump 5 seconds with `J` and `L`, and mark In/Out time ranges with `I` and `O`.
-- **Circle directly on the video frame:** draw circles (`C`), freehand (`P`), boxes (`B`), arrows (`A`), or pins (`M`) right over the paused frame. Drawings hide cleanly as soon as you hit play, and every marked note saves normalized `[0..1]` coordinates plus an exportable annotated PNG.
+- **Fast review playback & local audio waveform:** scrub at `1x`, `1.5x`, `2x`, or `3x` over a browser-decoded audio waveform (spot dead air and breath spikes visually), step frame by frame with `[` and `]`, jump 5 seconds with `J` and `L`, triage queued notes with `<` / `>` and `R`, and mark In/Out time ranges with `I` and `O`.
+- **Circle directly on the video frame + 1-paste Contact Sheet:** draw circles (`C`), freehand (`P`), boxes (`B`), arrows (`A`), or pins (`M`) right over the paused frame. Drawings hide cleanly as soon as you hit play, and every marked note saves normalized `[0..1]` coordinates, an individual PNG, and a 1-click multi-frame **Contact Sheet (.png)** to paste every circled beat into any AI at once.
 - **Voice dictation (`Hold V`):** dictate feedback notes naturally instead of typing. Uses Claude's native dictation inside Claude and browser SpeechRecognition everywhere else.
-- **3-mode Before / After comparison (`v1` vs `v2`):** load a second cut and compare with a draggable Wipe Curtain slider, Side-by-Side view, or instant `\` keyboard flip at the exact same timestamp.
-- **Non-destructive safe-zone guides:** cycle `9:16` (Instagram Reels / TikTok / YouTube Shorts UI zones) and `16:9` (`90%` title safe) right over your video.
-- **Optional SRT / transcript matching:** paste an `.srt` file or timestamped transcript and every note automatically quotes the exact spoken line at that timestamp (huge help when earlier cuts shift timestamps later).
-- **Quick critique chips, Open/Resolved tracking, and JSON Import/Export:** 1-click chips for common fixes (`Trim dead air`, `Cut breath`, `Fix clipped word`, `Hold +0.8s`, `Cut to face`, `Fix safe zone`, `Punch in 1.1x`, `Lower music`, `Fix audio pop`), hover tooltips on timeline pins, `?` shortcuts modal, and full session save/load.
+- **3-mode Before / After comparison (`v1` vs `v2`):** load a second cut and compare with a draggable Wipe Curtain slider, Side-by-Side view, or instant zero-reset `\` keyboard flip at the exact same frame.
+- **Aspect-fitted safe-zone guides:** cycle `9:16` (Instagram Reels / TikTok / YouTube Shorts UI zones) and `16:9` (`90%` title safe) fitted cleanly to the actual video frame.
+- **Optional SRT / WebVTT transcript matching:** paste an `.srt`, `.vtt`, or timestamped transcript and every note automatically quotes the exact spoken line at that timestamp (huge help when earlier cuts shift timestamps later).
+- **Quick critique chips, Open/Resolved tracking, and multi-format Export:** 1-click chips for common fixes, hover tooltips on timeline pins, `?` shortcuts modal, session JSON import/export, plus **DaVinci Resolve Markers (`.edl`)** (`Timelines -> Import -> Timeline Markers from EDL`) and **CSV (`.csv`)** marker exports for human NLE timelines.
 - **2-way AI Editor | Human Editor toggle:** switch between structured AI Revision Prompts (plus the Bike Method **Learning Pass** tab) and clean Human Editor notes in one click.
 - **Dark Mode and Light Mode:** adaptive dark/light SVG favicon and zero-flash saved theme preference.
 
