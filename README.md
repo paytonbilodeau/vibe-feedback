@@ -49,7 +49,7 @@ Set up https://github.com/paytonbilodeau/vibe-feedback. Reuse a clean checkout o
 ## Review a cut
 
 1. Open your video. Pause and draw on the frame, or use **I** and **O** to mark a range. Add a note. Drop a second cut to compare versions.
-2. Search your notes or quoted speech. Use the arrows to visit matching frames. Mark a fix done once you have checked the new cut.
+2. Search your notes or quoted speech. Use the arrows to visit matching frames. In search, press **Enter** to step forward, **Shift + Enter** to go back or **Esc** to clear filters. Mark a fix done once you have checked the new cut.
 3. Choose **AI Editor** or **Human Editor** and preview the brief. Search narrows the list. The brief, EDL, CSV and contact sheet cover open notes across the review.
 4. Export **All notes (.json)** to keep text and marks, including resolved notes. Choose **All notes + frames (.json)** to include actual frame images. Reopen it with **Import notes** and reconnect the video. A review holds up to 500 notes and the import limit is 25 MB.
 
