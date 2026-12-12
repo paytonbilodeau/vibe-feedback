@@ -133,6 +133,34 @@ def exercise(page):
     restored = recovery()["notes"]
     for key in ("marks", "annotatedPng", "timestampSec", "endTimestampSec"):
         assert restored[0][key] == notes[0][key]
+    button("Clear saved review").click()
+    button("Cancel").click()
+    assert recovery()["notes"][0]["text"] == notes[0]["text"]
+    button("Clear saved review").click()
+    button("Clear browser copy").click()
+    expect(button("Enable recovery")).to_be_visible()
+    assert recovery() is None
+    assert len(json.loads(download("All notes + frames (.json)"))["notes"]) == 2
+    button("Enable recovery").click()
+    expect(button("Clear saved review")).to_be_visible()
+    assert recovery()["notes"][0]["text"] == notes[0]["text"]
+
+    page.reload()
+    button("Clear saved review").click()
+    page.evaluate("key => localStorage.setItem(key, JSON.stringify({notes: [{text:'another tab'}]}))", RECOVERY)
+    button("Clear browser copy").click()
+    assert recovery()["notes"][0]["text"] == "another tab"
+    page.reload()
+    button("Clear saved review").click()
+    button("Clear browser copy").click()
+    assert recovery() is None
+    page.reload()
+    label("Save notes and marked frames in this browser").uncheck()
+    page.locator('input[accept*="json"]').set_input_files({
+        "name": "review.json", "mimeType": "application/json", "buffer": data
+    })
+    expect(button("Enable recovery")).to_be_visible()
+    assert recovery() is None
     assert not attempted and not errors, (attempted, errors)
 
 

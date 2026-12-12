@@ -851,6 +851,10 @@ function Review({exitSample}) {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [saveHint, setSaveHint] = useState("");
+  const [remember, setRemember] = useState(true);
+  const clearDialog = useRef(null);
+  const displayedRecovery = useRef(null);
+  const clearCandidate = useRef(null);
   const [recoveryConflict, setRecoveryConflict] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
   const [undoVisible, setUndoVisible] = useState(false);
@@ -1079,7 +1083,10 @@ function Review({exitSample}) {
       if (!raw || raw.length > SESSION_JSON_LIMIT + 500000) return;
       const parsed = JSON.parse(raw);
       const count = Array.isArray(parsed?.notes) ? parsed.notes.length : 0;
-      if (count > 0) setSavedSessionCount(count);
+      if (count > 0) {
+        displayedRecovery.current = raw;
+        setSavedSessionCount(count);
+      }
     } catch {
       // Ignore a missing or unreadable local session.
     }
@@ -1087,11 +1094,16 @@ function Review({exitSample}) {
 
   useEffect(() => {
     if (sample) return;
+    if (!remember) {
+      setSaveHint("");
+      setRecoveryConflict(null);
+      return;
+    }
     try {
       if (!notes.length) {
         if (savedHere.current && window.localStorage.getItem(SESSION_STORAGE_KEY) === savedHere.current) {
           window.localStorage.removeItem(SESSION_STORAGE_KEY);
-          savedHere.current = null;
+          savedHere.current = displayedRecovery.current = null;
           setSavedSessionCount(0);
         }
         setSaveHint("");
@@ -1112,13 +1124,13 @@ function Review({exitSample}) {
       }
       setRecoveryConflict(null);
       window.localStorage.setItem(SESSION_STORAGE_KEY, json);
-      savedHere.current = json;
+      savedHere.current = displayedRecovery.current = json;
       setSavedSessionCount(notes.length);
       setSaveHint(partial ? "Recovery excludes frames. Export All notes + frames to keep them." : "Saved in this browser");
     } catch {
       setSaveHint("Not saved. Export JSON before leaving.");
     }
-  }, [notes, projectGoal, timelineFps, videoName, sample]);
+  }, [notes, projectGoal, timelineFps, videoName, sample, remember]);
 
   // Inside Claude, the browser's own SpeechRecognition cannot reach the microphone, so use
   // Claude's dictation capability there. Outside Claude, fall back to SpeechRecognition.
@@ -1920,6 +1932,31 @@ function Review({exitSample}) {
     setEditingNoteId(null);
   };
 
+  const askClearRecovery = () => {
+    clearCandidate.current = displayedRecovery.current;
+    clearDialog.current?.showModal();
+  };
+
+  const clearRecovery = () => {
+    clearDialog.current?.close();
+    try {
+      const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!clearCandidate.current || raw !== clearCandidate.current) {
+        flashToast("Saved review changed. Nothing cleared. Export current work before reloading.");
+        return;
+      }
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      savedHere.current = displayedRecovery.current = clearCandidate.current = null;
+      setRemember(false);
+      setSavedSessionCount(0);
+      setSaveHint("");
+      setRecoveryConflict(null);
+      flashToast("Browser copy cleared. Recovery is off for this tab.");
+    } catch {
+      flashToast("Could not clear this browser’s saved review.");
+    }
+  };
+
   const restoreSavedSession = () => {
     try {
       const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
@@ -1940,7 +1977,7 @@ function Review({exitSample}) {
         return;
       }
       normalized.sort((a, b) => a.timestampSec - b.timestampSec);
-      savedHere.current = raw;
+      savedHere.current = displayedRecovery.current = raw;
       setNotes(normalized);
       if (typeof parsed.videoName === "string") setVideoName(parsed.videoName.slice(0,255));
       if (typeof parsed.projectGoal === "string") {
@@ -2490,7 +2527,14 @@ function Review({exitSample}) {
                     </button>
                   )}
                 </div>
-                {empty && <div className={`mt-7 text-xs ${t.muted}`}>
+                {empty && <div className={`mt-6 text-xs flex flex-wrap gap-3 items-center justify-center ${t.muted}`}>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" className={dark ? "accent-[#72DFA5]" : "accent-[#0F583D]"} checked={remember} onChange={e => setRemember(e.target.checked)} />
+                    Save notes and marked frames in this browser
+                  </label>
+                  {savedSessionCount > 0 && <button className="underline" onClick={askClearRecovery}>Clear saved review</button>}
+                </div>}
+                {empty && <div className={`mt-3 text-xs ${t.muted}`}>
                   Video stays on this device <span aria-hidden="true"> · </span>
                   <button onClick={() => importJsonRef.current?.click()} className="underline underline-offset-4">Import notes</button>
                 </div>}
@@ -3556,10 +3600,24 @@ function Review({exitSample}) {
               {activePromptText}
             </pre></details>
           </div>}
-          {!sample && saveHint && <p role="status" className={`text-xs px-2 ${t.muted}`}>{saveHint}</p>}
+          {!sample && (saveHint || !remember) && <div className={`flex flex-wrap gap-2 text-xs px-2 ${t.muted}`}>
+            <span role="status">{remember ? saveHint : "Recovery off. Export notes before leaving."}</span>
+            {remember && savedHere.current && !recoveryConflict &&
+              <button className="underline" onClick={askClearRecovery}>Clear saved review</button>}
+            {!remember && <button className="underline" onClick={() => setRemember(true)}>Enable recovery</button>}
+          </div>}
         </section>}
       </main>
 
+      <dialog ref={clearDialog} aria-label="Clear browser copy" style={{color: "inherit"}} onClose={() => {clearCandidate.current = null;}}
+        className={`m-auto rounded-xl border p-5 w-[min(92vw,26rem)] backdrop:bg-black/60 ${t.surfaceAlt}`}>
+        <h2 className="font-semibold">Clear the saved review?</h2>
+        <p className={`my-3 text-sm ${t.muted}`}>This removes saved notes and marked frames from this browser and turns off recovery until reload. Your open work, videos and exported files stay in place.</p>
+        <div className="flex justify-end gap-3">
+          <button autoFocus className={`rounded-lg border px-3 py-2 ${t.chip}`} onClick={() => clearDialog.current?.close()}>Cancel</button>
+          <button className={`rounded-lg border px-3 py-2 ${t.chip}`} onClick={clearRecovery}>Clear browser copy</button>
+        </div>
+      </dialog>
       {statusToast && (
         <div role="status" className="fixed pointer-events-none bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] break-words px-3.5 py-2 rounded-xl text-xs font-medium bg-[#0F583D] text-[#F2F0EF] border border-[#72DFA5]/40 shadow-lg">
           {statusToast}
