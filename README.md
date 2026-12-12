@@ -58,7 +58,7 @@ Set up https://github.com/paytonbilodeau/vibe-feedback. Reuse a clean checkout o
 
 The app reads the video on your device. Optional dictation uses your host’s speech service. Exported JSON and PNGs can contain frames and private text, so check them before sharing.
 
-Browser recovery holds one review when storage permits. The sample is separate. If another review is saved, export the new review or choose **Replace saved review**. The app warns when recovery skips frames or cannot save. Keep an export before switching projects.
+Browser recovery holds one review when storage permits. On shared devices, uncheck **Save notes and marked frames in this browser** before loading the video. To remove the saved copy, choose **Clear saved review** and confirm. That keeps the open review, turns off recovery until reload, and leaves videos and downloads untouched. The sample is separate. If another review is saved, export the new review or choose **Replace saved review**. The app warns when recovery skips frames or cannot save. Keep an export before switching projects.
 
 ### 1. Open the Live Claude Artifact (Zero Install)
 - **Live public link:** **[https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)** (listed on [Payton's public Claude profile](https://claude.ai/u/paytonbilodeau))
