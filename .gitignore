@@ -9,6 +9,7 @@ __pycache__/
 .venv/
 venv/
 *.mp4
+!app/field-notes.mp4
 *.mov
 *.wav
 *.mkv

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Give timestamped, circled video feedback in seconds so your AI video editor (and editing skills) get noticeably better after every video.</strong>
+  <strong>Pause on a frame, circle the problem and give your editor a list of timed fixes.</strong>
 </p>
 
 <p align="center">
@@ -19,11 +19,19 @@
   <a href="https://vibeeditors.com"><img alt="Community: Vibe Editors" src="https://img.shields.io/badge/Community-Vibe%20Editors-252525.svg" /></a>
 </p>
 
+## Set this up for my AI
+
+```text
+Set up https://github.com/paytonbilodeau/vibe-feedback. Reuse a clean checkout or clone it, preserve local customizations and install skills/vibe-feedback if the host supports skills. Open app/index.html locally. Try the sample, jump to the title note and check the Human Editor preview. Exit the sample and tell me what worked. Keep my footage on this device.
+```
+
+**[Open in Claude](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)** or download [the single HTML file](app/index.html) using GitHub’s download button and open it in your browser. The sample includes a short original film, two annotated frames and a real audio waveform.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/vibe-feedback-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="assets/vibe-feedback-light.png" />
-    <img alt="Vibe Feedback app showing circled frame markup, queued timestamped notes, and 1-click AI Revision Prompt" src="assets/vibe-feedback-dark.png" width="100%" />
+    <img alt="Vibe Feedback app showing circled frame markup, queued timestamped notes, and AI and human review options" src="assets/vibe-feedback-dark.png" width="100%" />
   </picture>
 </p>
 
@@ -38,36 +46,23 @@
 </table>
 </details>
 
-## Paste This One Line Into Any AI to Get Started
+## Review a cut
 
-Works in **Claude, Claude Code, Codex, ChatGPT, Antigravity, Gemini, Cursor, OpenCode, and Grok Build**:
+1. Open your video. Pause and draw on the frame, or use **I** and **O** to mark a range. Add a note. Drop a second cut to compare versions.
+2. Search your notes or quoted speech. Use the arrows to visit matching frames. Mark a fix done once you have checked the new cut.
+3. Choose **AI Editor** or **Human Editor** and preview the brief. Search narrows the list. The brief, EDL, CSV and contact sheet cover open notes across the review.
+4. Export **All notes (.json)** to keep text and marks, including resolved notes. Choose **All notes + frames (.json)** to include actual frame images. Reopen it with **Import notes** and reconnect the video. A review holds up to 500 notes and the import limit is 25 MB.
 
-```text
-Clone https://github.com/paytonbilodeau/vibe-feedback, install the skills/vibe-feedback skill into my AI skills folder, and open app/index.html in my browser so I can review my next video edit.
-```
+## Three ways to use it
 
----
+The app reads the video on your device. Optional dictation uses your host’s speech service. Exported JSON and PNGs can contain frames and private text, so check them before sharing.
 
-## Why I Built Vibe Feedback
-
-When I first started getting AI to edit my videos, the hardest part was honestly giving clean feedback. I would watch a cut back at 1.5x or 2x, pause, type out a clunky timestamp, try to describe in text which graphic drifted too far down into the TikTok buttons, and then watch my AI make the exact same mistake on the next video anyway.
-
-I built **Vibe Feedback** to solve that whole loop in one simple, free tool (plus a portable skill your AI can actually read).
-
-You drop a video into your browser, watch it fast, pause where something feels off, circle the exact spot right on the frame, hold `V` to dictate what should change (way faster than typing), and copy one clean revision brief straight back into your AI video editor. Better yet, you mark the recurring mistakes as permanent **Bike Method** rules so your editing skills improve after every single video instead of starting from scratch every time.
-
-And if you are working with a human video editor on a project, flip the 2-way **AI Editor | Human Editor** switch at the bottom right and it strips out all the AI prompt stuff and gives you clean, polite timestamped notes ready for Slack, WhatsApp, or email.
-
----
-
-## Three Ways to Use It (All Free, Zero Uploads)
-
-Your video files never leave your computer. Everything runs 100% locally inside your browser.
+Browser recovery keeps the most recent review when storage permits. The sample is separate. If storage runs low, the app warns when recovery omits frames or cannot save. Keep your own export before starting another project.
 
 ### 1. Open the Live Claude Artifact (Zero Install)
 - **Live public link:** **[https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a)** (listed on [Payton's public Claude profile](https://claude.ai/u/paytonbilodeau))
 - **Source & publish guide:** [`app/VibeFeedback.jsx`](app/VibeFeedback.jsx) + [`docs/CLAUDE-ARTIFACT-GUIDE.md`](docs/CLAUDE-ARTIFACT-GUIDE.md)
-- Runs directly inside Claude Web and Claude Desktop with `Hold V` voice dictation and direct saving of circled frame PNGs and JSON files via Claude's `dictation` and `downloads` capabilities.
+- Voice and file downloads depend on the host and viewer permissions. For unrestricted local exports, open the offline copy.
 - Inside Claude Desktop, click **Install as App** on the Artifact header to pin Vibe Feedback right next to your terminal.
 
 ### 2. Double-Click Offline in Any Browser
@@ -115,7 +110,9 @@ I share tools like this for free because it helps people actually get good at AI
 ```text
 vibe-feedback/
 ├── app/
-│   ├── VibeFeedback.jsx                 # React source for Claude Artifacts & local builds
+│   ├── VibeFeedback.jsx                 # React review interface
+│   ├── review.mjs                       # Search, recovery and CSV protection
+│   ├── field-notes.mp4                  # Original sample cut embedded during the build
 │   └── index.html                       # Single self-contained zero-CDN offline app
 ├── skills/
 │   └── vibe-feedback/

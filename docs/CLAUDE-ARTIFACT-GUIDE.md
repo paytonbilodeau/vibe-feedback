@@ -13,10 +13,10 @@ Inside Claude Desktop and Claude Web, `VibeFeedback.jsx` automatically uses `win
 ## Step 1: Create or Update the Artifact in Claude (`claude.ai` or Claude Desktop)
 
 1. Open [claude.ai](https://claude.ai) (or Claude Desktop) and make sure **Artifacts** is enabled in **Settings -> Capabilities**.
-2. Paste the prompt below, followed by the full contents of [`app/VibeFeedback.jsx`](../app/VibeFeedback.jsx) (or provide the GitHub repo URL `https://github.com/paytonbilodeau/vibe-feedback` if Claude has web/repo access):
+2. Supply the built `app/index.html`. The React source imports `review.mjs` and `field-notes.mp4`, so a pasted JSX file alone cannot reproduce this app.
 
 ```text
-Render the exact React component from app/VibeFeedback.jsx in https://github.com/paytonbilodeau/vibe-feedback as a single React Artifact titled "Vibe Feedback". Declare both "downloads" and "dictation" artifact capabilities. Do not remove any features, styles, icons, or light/dark theme handling, and do not add any external network or CDN requests.
+Use the attached app/index.html unchanged as the single HTML artifact Vibe Feedback. Keep downloads and dictation available. Test the sample and the AI Editor and Human Editor previews. For updates, retain the existing share link.
 ```
 
 ---
@@ -24,12 +24,12 @@ Render the exact React component from app/VibeFeedback.jsx in https://github.com
 ## Step 2: Publish or Refresh on Claude Explore
 
 1. Confirm the Artifact renders cleanly in both dark mode and light mode (toggle in the top-right header).
-2. Click **Try Sample Review** inside the Artifact to confirm zero-file visitors can immediately test scrubbing, circled markup, safe-zone guides, and 1-click prompt copying.
+2. Click **Try sample** inside the Artifact to confirm zero-file visitors can immediately test scrubbing, circled markup, safe-zone guides, and 1-click prompt copying.
 3. Click **Publish** (top-right of the Artifact panel) -> **Publish & Copy Link** -> enable listing in **Claude Explore** (category: **Creative / Productivity**).
-4. Recommended Claude profile description (159 chars, fits Claude's 160-char limit):
+4. Suggested profile description
 
 ```text
-Review video cuts at 3x, circle frame fixes, dictate notes, compare v1 vs v2, and copy AI or human prompts. 100% local. github.com/paytonbilodeau/vibe-feedback
+Review video cuts at 3x, circle frame fixes, dictate notes, compare v1 vs v2, and copy AI or human prompts. Local video. github.com/paytonbilodeau/vibe-feedback
 ```
 
 ---
@@ -46,8 +46,8 @@ Review video cuts at 3x, circle frame fixes, dictate notes, compare v1 vs v2, an
 
 Republishing an artifact does not automatically move an existing public share URL. Visitors stay on the older pinned version until you advance it:
 
-1. Republish the artifact using the latest `app/VibeFeedback.jsx` or `app/index.html`.
-2. Open the artifact's **Share** menu and advance the shared version to the latest build.
+1. Republish the artifact using the latest built `app/index.html`.
+2. Open **Share** and check **Profile**. Use **Update to latest version** if offered. Pending review means the listing may still show the previous build.
 3. Open the public URL in a private/signed-out window to confirm visitors see the updated **Vibe Feedback** build.
 
 ---
