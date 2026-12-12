@@ -781,10 +781,12 @@ const SAMPLE_GOAL = "Keep the opening calm and let the title breathe.";
 
 export default function VibeFeedback() {
   const [session, setSession] = useState(0);
-  return <Review key={session} exitSample={() => setSession(v => v + 1)} />;
+  // The sample resets review content, never the decision to store private frames.
+  const [remember, setRemember] = useState(true);
+  return <Review key={session} remember={remember} setRemember={setRemember} exitSample={() => setSession(v => v + 1)} />;
 }
 
-function Review({exitSample}) {
+function Review({exitSample, remember, setRemember}) {
   // Read the saved theme before the first paint so light-mode users never see a dark flash
   const [dark, setDark] = useState(() => {
     try {
@@ -851,7 +853,6 @@ function Review({exitSample}) {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [saveHint, setSaveHint] = useState("");
-  const [remember, setRemember] = useState(true);
   const clearDialog = useRef(null);
   const displayedRecovery = useRef(null);
   const clearCandidate = useRef(null);
