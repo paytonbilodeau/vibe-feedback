@@ -75,6 +75,7 @@ async function buildJsBundle() {
       loader: "jsx",
     },
     bundle: true,
+    loader: { ".mp4": "dataurl" },
     minify: true,
     format: "iife",
     target: ["es2020"],
