@@ -1,5 +1,5 @@
 import fieldNotes from "./field-notes.mp4";
-import { csvCell, filterNotes, serializeRecovery } from "./review.mjs";
+import { csvCell, filterNotes, serializeRecovery, parseReviewTime, compareTarget } from "./review.mjs";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Play,
@@ -82,7 +82,7 @@ const DRAW_TOOLS = [
   { id: "point", label: "Pin", shortcut: "M", icon: MapPin },
 ];
 
-const SPEEDS = [1, 1.5, 2, 3];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 const MARK_COLORS = ["#72DFA5", "#FF4D4D", "#FBBF24", "#FFFFFF"];
 
@@ -125,6 +125,14 @@ function formatTime(sec) {
   const whole = Math.floor(rem);
   const tenths = Math.min(9, Math.floor((rem - whole) * 10 + 1e-7));
   return `${String(mins).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${tenths}`;
+}
+
+// Leave tenths compact, but distinguish adjacent frames in notes and exports.
+function preciseTime(sec) {
+  const ms = Math.max(0, Math.round(sec * 1000));
+  if (!Number.isFinite(ms)) return formatTime(0);
+  const suffix = String(ms % 1000).padStart(3, "0").slice(1).replace(/0+$/, "");
+  return formatTime(ms / 1000) + suffix;
 }
 
 function formatSmpte(sec, fps = 30, hourOffset = 1) {
@@ -236,11 +244,11 @@ function sanitizeImportedNote(raw, idx, usedIds) {
   if (!Number.isFinite(raw.timestampSec) || raw.timestampSec < 0) return null;
   if (!(typeof raw.text === "string" && raw.text.trim()) && !sanitizeImportedMarks(raw.marks).length) return null;
   const rawTs = Number(raw.timestampSec);
-  const timestampSec = Number.isFinite(rawTs) && rawTs >= 0 ? Number(rawTs.toFixed(2)) : 0;
+  const timestampSec = Number.isFinite(rawTs) && rawTs >= 0 ? Number(rawTs.toFixed(6)) : 0;
   const rawEnd = raw.endTimestampSec != null ? Number(raw.endTimestampSec) : null;
   const endTimestampSec =
-    rawEnd !== null && Number.isFinite(rawEnd) && rawEnd > timestampSec + 0.1
-      ? Number(rawEnd.toFixed(2))
+    rawEnd !== null && Number.isFinite(rawEnd) && rawEnd > timestampSec
+      ? Number(rawEnd.toFixed(6))
       : null;
 
   let id =
@@ -296,6 +304,7 @@ function sanitizeImportedNote(raw, idx, usedIds) {
     spokenQuote,
     category,
     text,
+    sourceCut: typeof raw.sourceCut === "string" ? raw.sourceCut.replace(/[\r\n|]/g, " ").slice(0, 255) : undefined,
     marks: sanitizeImportedMarks(raw.marks),
     annotatedPng,
     bikeMethod,
@@ -332,7 +341,8 @@ function buildResolveEdl(notesList, videoTitle, fps = 30) {
     const safeQuote = n.spokenQuote
       ? ` "${String(n.spokenQuote).replace(/[\r\n|]+/g, " ").trim().slice(0, 80)}"`
       : "";
-    const label = `[${n.category.toUpperCase()}] ${safeNote}${safeQuote}`;
+    const source = n.sourceCut ? ` [${n.sourceCut.replace(/[\r\n|]/g, " ").slice(0, 80)}]` : "";
+    const label = `[${n.category.toUpperCase()}]${source} ${safeNote}${safeQuote}`;
     lines.push(`${num}  001      V     C        ${startTc} ${endTc} ${startTc} ${endTc}`);
     lines.push(` |C:${color} |M:${label} |D:${durFrames}`);
     lines.push("");
@@ -355,6 +365,7 @@ function buildMarkersCsv(notesList, fps = 30) {
     "SMPTE",
     "End SMPTE",
     "FPS",
+    "Source cut",
   ];
   const rows = [header.join(",")];
   notesList.forEach((n, idx) => {
@@ -362,9 +373,9 @@ function buildMarkersCsv(notesList, fps = 30) {
     rows.push(
       [
         idx + 1,
-        formatTime(n.timestampSec),
-        n.endTimestampSec ? formatTime(n.endTimestampSec) : "",
-        Number(n.timestampSec || 0).toFixed(2),
+        preciseTime(n.timestampSec),
+        n.endTimestampSec ? preciseTime(n.endTimestampSec) : "",
+        Number(n.timestampSec || 0).toFixed(6),
         n.category,
         n.resolved ? "Resolved" : "Open",
         n.spokenQuote || "",
@@ -373,6 +384,7 @@ function buildMarkersCsv(notesList, fps = 30) {
         formatSmpte(n.timestampSec, rate, 1),
         n.endTimestampSec ? formatSmpte(n.endTimestampSec, rate, 1) : "",
         rate,
+        n.sourceCut || "",
       ]
         .map(csvCell)
         .join(",")
@@ -486,8 +498,8 @@ async function buildContactSheetPng(notesList, videoTitle) {
     ctx.restore();
 
     const span = note.endTimestampSec
-      ? `${formatTime(note.timestampSec)} -> ${formatTime(note.endTimestampSec)}`
-      : formatTime(note.timestampSec);
+      ? `${preciseTime(note.timestampSec)} -> ${preciseTime(note.endTimestampSec)}`
+      : preciseTime(note.timestampSec);
     ctx.fillStyle = "#72DFA5";
     ctx.font = "700 13px ui-monospace, SFMono-Regular, monospace";
     ctx.fillText(`#${idx + 1}  ${span}  [${note.category.toUpperCase()}]`, x + 14, y + imgH + 22);
@@ -498,6 +510,26 @@ async function buildContactSheetPng(notesList, videoTitle) {
   });
 
   return canvas.toDataURL("image/png");
+}
+
+// Decode one frame before releasing the current cut, transcript and markup.
+function canReplaceVideo(url) {
+  return new Promise(resolve => {
+    const probe = document.createElement("video");
+    const timer = setTimeout(() => finish(false), 15000);
+    const finish = ok => {
+      clearTimeout(timer);
+      probe.onloadeddata = probe.onerror = null;
+      probe.removeAttribute("src");
+      probe.load();
+      resolve(ok);
+    };
+    probe.muted = true;
+    probe.playsInline = true;
+    probe.onloadeddata = () => finish(probe.videoWidth > 0 && probe.videoHeight > 0);
+    probe.onerror = () => finish(false);
+    probe.src = url;
+  });
 }
 
 async function decodeAudioWaveformPeaks(file, bars = 180) {
@@ -511,7 +543,7 @@ async function decodeAudioWaveformPeaks(file, bars = 180) {
   try {
     const buf = await file.arrayBuffer();
     ctx = new AudioCtx();
-    const audioBuf = await ctx.decodeAudioData(buf.slice(0));
+    const audioBuf = await ctx.decodeAudioData(buf);
     const ch = audioBuf.getChannelData(0);
     if (!ch || !ch.length) return null;
     const step = Math.max(1, Math.floor(ch.length / bars));
@@ -542,7 +574,7 @@ async function decodeAudioWaveformPeaks(file, bars = 180) {
 
 function findQuoteAtTime(entries, sec) {
   if (!entries.length) return "";
-  const exact = entries.find((e) => sec >= e.start - 0.35 && sec <= e.end + 0.35);
+  const exact = entries.find((e) => sec >= e.start && sec < e.end);
   if (exact) return exact.text;
   let closest = entries[0];
   let bestDist = Math.abs(sec - entries[0].start);
@@ -770,6 +802,9 @@ function Review({exitSample}) {
   const [compareName, setCompareName] = useState("");
   const [compareView, setCompareView] = useState("single"); // "single" | "side" | "wipe"
   const [flipToV2, setFlipToV2] = useState(false);
+  const [compareRatio, setCompareRatio] = useState(null);
+  const currentView = compareView === "single" ? (flipToV2 ? "v2" : "v1") : compareView;
+  const sourceCut = currentView === "v2" && compareUrl ? compareName : videoName;
   const [wipePct, setWipePct] = useState(50);
   const [isDraggingWipe, setIsDraggingWipe] = useState(false);
   const [safeGuide, setSafeGuide] = useState("off"); // "off" | "9:16" | "16:9"
@@ -816,6 +851,7 @@ function Review({exitSample}) {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [saveHint, setSaveHint] = useState("");
+  const [recoveryConflict, setRecoveryConflict] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
   const [undoVisible, setUndoVisible] = useState(false);
   const swapDialog = useRef(null);
@@ -841,12 +877,16 @@ function Review({exitSample}) {
   const canvasRef = useRef(null);
   const wipeStageRef = useRef(null);
   const noteInputRef = useRef(null);
+  const jumpRef = useRef(null);
+  const [jumpTime, setJumpTime] = useState(null);
+  const [jumpError, setJumpError] = useState(false);
   const recognitionRef = useRef(null);
   const importJsonRef = useRef(null);
   const exportMenuRef = useRef(null);
   const videoUrlRef = useRef(null);
   const compareUrlRef = useRef(null);
   const waveformJobRef = useRef(0);
+  const replacementRef = useRef({});
   // Claude artifact dictation capability: "pending" until resolved, then the namespace or null
   const claudeDictationRef = useRef("pending");
   const undoNoteRef = useRef(null);
@@ -864,6 +904,7 @@ function Review({exitSample}) {
 
   useEffect(() => {
     return () => {
+      replacementRef.current = {};
       if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
       if (compareUrlRef.current) URL.revokeObjectURL(compareUrlRef.current);
     };
@@ -903,7 +944,8 @@ function Review({exitSample}) {
 
   // Show existing markup only at the reviewed frame. Never attach it to a new note.
   const selected = notes.find(n => n.id === activeNoteId);
-  const previewMarks = selected && Math.abs(selected.timestampSec - currentTime) <= 1 / timelineFps
+  const previewMarks = selected && (!selected.sourceCut || selected.sourceCut === sourceCut)
+    && Math.abs(selected.timestampSec - currentTime) <= 1 / timelineFps
     ? selected.marks || NO_MARKS : NO_MARKS;
 
   // Redraw overlay canvas whenever draftMarks change or resize occurs
@@ -935,44 +977,56 @@ function Review({exitSample}) {
     return () => window.removeEventListener("resize", onResize);
   }, [redrawCanvas]);
 
-  const syncCompare = useCallback((time, shouldPlay) => {
+  const syncCompare = useCallback((time, playing) => {
     const cv = compareVideoRef.current;
     if (!cv) return;
-    if (Math.abs(cv.currentTime - time) > 0.08) {
-      cv.currentTime = Math.min(cv.duration || time, Math.max(0, time));
+    const target = compareTarget(time, cv.duration, playing);
+    if (!target) return;
+    if (!target.play && !cv.paused) cv.pause();
+    if (Math.abs(cv.currentTime - target.time) > (target.play ? 0.08 : 0.001)) {
+      cv.currentTime = target.time;
     }
-    cv.playbackRate = playbackRate;
-    if (shouldPlay && cv.paused) {
-      cv.play().catch(() => {});
-    } else if (!shouldPlay && !cv.paused) {
-      cv.pause();
-    }
+    if (cv.playbackRate !== playbackRate) cv.playbackRate = playbackRate;
+    if (target.play && cv.paused) cv.play().catch(() => {});
   }, [playbackRate]);
 
+  // Correct drift on media events. Paused reviews require no animation loop.
   useEffect(() => {
-    if (!compareUrl) return undefined;
-    let raf = 0;
-    const tick = () => {
-      const v = videoRef.current;
-      const cv = compareVideoRef.current;
-      if (v && cv && cv.readyState > 0) {
-        const tol = v.paused ? 0.015 : 0.09;
-        if (Math.abs(cv.currentTime - v.currentTime) > tol) {
-          cv.currentTime = Math.min(cv.duration || v.currentTime, v.currentTime);
-        }
-        cv.playbackRate = v.playbackRate;
-        if (v.paused && !cv.paused) cv.pause();
-        if (!v.paused && cv.paused && !cv.ended) cv.play().catch(() => {});
-      }
-      raf = requestAnimationFrame(tick);
+    const v = videoRef.current, cv = compareVideoRef.current;
+    if (!compareUrl || !v || !cv) return;
+    const sync = () => syncCompare(v.currentTime, !v.paused && !v.seeking && !v.ended);
+    const events = ["playing", "timeupdate", "pause", "seeking", "seeked", "ended"];
+    for (const type of events) v.addEventListener(type, sync);
+    cv.addEventListener("loadeddata", sync);
+    sync();
+    return () => {
+      for (const type of events) v.removeEventListener(type, sync);
+      cv.removeEventListener("loadeddata", sync);
     };
-    tick();
-    return () => cancelAnimationFrame(raf);
-  }, [compareUrl, compareView, flipToV2]);
+  }, [compareUrl, syncCompare]);
+
+  const pauseForNote = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.pause();
+    setCurrentTime(v.currentTime);
+    syncCompare(v.currentTime, false);
+  }, [syncCompare]);
+
+  const flashToast = useCallback((msg) => {
+    setStatusToast(msg);
+    setTimeout(() => setStatusToast((curr) => (curr === msg ? null : curr)), 2600);
+  }, []);
+
+  const hasPendingMarks = useCallback(() => {
+    if (!draftMarks.length) return false;
+    flashToast("Add your note or clear the marks before moving to another frame.");
+    return true;
+  }, [draftMarks.length, flashToast]);
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
-    if (!v || !videoUrl) return;
+    if (!v || !videoUrl || hasPendingMarks()) return;
     if (v.paused) {
       setDrawEnabled(false);
       v.playbackRate = playbackRate;
@@ -982,18 +1036,18 @@ function Review({exitSample}) {
       v.pause();
       syncCompare(v.currentTime, false);
     }
-  }, [videoUrl, playbackRate, syncCompare]);
+  }, [videoUrl, playbackRate, syncCompare, hasPendingMarks]);
 
   const seekTo = useCallback(
     (sec) => {
       const v = videoRef.current;
-      if (!v) return;
+      if (!v || hasPendingMarks()) return;
       const clamped = Math.max(0, Math.min(duration || 0, sec));
       v.currentTime = clamped;
       setCurrentTime(clamped);
       syncCompare(clamped, !v.paused);
     },
-    [duration, syncCompare]
+    [duration, syncCompare, hasPendingMarks]
   );
 
   const stepFrame = useCallback(
@@ -1014,11 +1068,6 @@ function Review({exitSample}) {
     if (videoRef.current) videoRef.current.playbackRate = rate;
     if (compareVideoRef.current) compareVideoRef.current.playbackRate = rate;
   };
-
-  const flashToast = useCallback((msg) => {
-    setStatusToast(msg);
-    setTimeout(() => setStatusToast((curr) => (curr === msg ? null : curr)), 2600);
-  }, []);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = isMuted;
@@ -1046,6 +1095,7 @@ function Review({exitSample}) {
           setSavedSessionCount(0);
         }
         setSaveHint("");
+        setRecoveryConflict(null);
         return;
       }
       const payload = {
@@ -1055,10 +1105,12 @@ function Review({exitSample}) {
       const {json, partial} = serializeRecovery(payload, SESSION_JSON_LIMIT);
       if (!json) throw new Error("Review exceeds browser storage");
       const current = window.localStorage.getItem(SESSION_STORAGE_KEY);
-      if (savedHere.current && current !== savedHere.current) {
-        setSaveHint("Another tab changed the saved review. Export JSON to keep these edits.");
+      if (current !== savedHere.current) {
+        setRecoveryConflict({current});
+        setSaveHint("");
         return;
       }
+      setRecoveryConflict(null);
       window.localStorage.setItem(SESSION_STORAGE_KEY, json);
       savedHere.current = json;
       setSavedSessionCount(notes.length);
@@ -1217,7 +1269,7 @@ function Review({exitSample}) {
 
   const markRangeIn = useCallback(() => {
     if (!videoUrl) return;
-    const t = Number(currentTime.toFixed(2));
+    const t = Number((videoRef.current?.currentTime ?? currentTime).toFixed(6));
     setRangeStartSec(t);
     if (rangeEndSec !== null && rangeEndSec <= t) {
       setRangeEndSec(null);
@@ -1228,7 +1280,7 @@ function Review({exitSample}) {
 
   const markRangeOut = useCallback(() => {
     if (!videoUrl) return;
-    const t = Number(currentTime.toFixed(2));
+    const t = Number((videoRef.current?.currentTime ?? currentTime).toFixed(6));
     const start = rangeStartSec !== null ? rangeStartSec : Math.max(0, t - 2);
     if (t < start) {
       setRangeStartSec(t);
@@ -1257,12 +1309,12 @@ function Review({exitSample}) {
     }
     const next = !loopRange;
     setLoopRange(next);
-    flashToast(next ? `Looping ${formatTime(rangeStartSec)} to ${formatTime(rangeEndSec)}` : "Loop off");
+    flashToast(next ? `Looping ${preciseTime(rangeStartSec)} to ${preciseTime(rangeEndSec)}` : "Loop off");
   }, [rangeStartSec, rangeEndSec, loopRange, flashToast]);
 
   const openNotes = useMemo(() => notes.filter((n) => !n.resolved), [notes]);
   const visibleNotes = useMemo(
-    () => filterNotes(hideResolved ? openNotes : notes, query, categoryFilter, formatTime),
+    () => filterNotes(hideResolved ? openNotes : notes, query, categoryFilter, preciseTime),
     [hideResolved, openNotes, notes, query, categoryFilter]
   );
   const annotatedOpenCount = useMemo(
@@ -1283,6 +1335,17 @@ function Review({exitSample}) {
         flashToast("Save or clear your drawing before jumping to a note.");
         return;
       }
+      if (note.sourceCut && note.sourceCut !== sourceCut) {
+        if (compareUrl && note.sourceCut === compareName) {
+          setCompareView("single");
+          setFlipToV2(true);
+        } else if (note.sourceCut === videoName) {
+          setCompareView("single");
+          setFlipToV2(false);
+        } else {
+          flashToast(`This note refers to ${note.sourceCut}.`);
+        }
+      }
       seekTo(note.timestampSec);
       if (videoRef.current && !videoRef.current.paused) {
         videoRef.current.pause();
@@ -1294,7 +1357,7 @@ function Review({exitSample}) {
       setDraftMarks([]);
       setActiveNoteId(note.id);
     },
-    [seekTo, syncCompare, draftMarks, flashToast]
+    [seekTo, syncCompare, draftMarks, flashToast, sourceCut, videoName, compareName, compareUrl]
   );
 
   const stepNote = useCallback(
@@ -1333,6 +1396,8 @@ function Review({exitSample}) {
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = (e.target && e.target.tagName) || "";
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.target?.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && (e.shiftKey || e.key.toLowerCase() !== "z")) return;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "Escape") {
         if (shortcutsOpen) setShortcutsOpen(false);
@@ -1346,7 +1411,10 @@ function Review({exitSample}) {
         return;
       }
       if (shortcutsOpen || lightboxImage || pendingFile || (tag === "BUTTON" && e.code === "Space")) return;
-      if (e.code === "Space") {
+      if (e.key === "g" || e.key === "G") {
+        e.preventDefault();
+        jumpRef.current?.focus();
+      } else if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
       } else if (e.key === "<" || e.key === "{") {
@@ -1379,12 +1447,12 @@ function Review({exitSample}) {
           flashToast(cur?.resolved ? "Reopened active note" : "Marked active note resolved");
         }
       } else if (e.key === "\\") {
-        if (compareUrl) {
+        if (compareUrl && !hasPendingMarks()) {
           e.preventDefault();
           setCompareView("single");
           setFlipToV2((f) => !f);
         }
-      } else if ((e.key === "v" || e.key === "V") && !e.repeat) {
+      } else if ((e.key === "v" || e.key === "V") && !e.repeat && videoRef.current) {
         e.preventDefault();
         startDictation();
       } else if (e.key === "c" || e.key === "C") {
@@ -1438,7 +1506,7 @@ function Review({exitSample}) {
       }
     };
     const onKeyUp = (e) => {
-      if (e.key === "v" || e.key === "V") {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "v" || e.key === "V")) {
         stopDictation();
       }
     };
@@ -1450,6 +1518,7 @@ function Review({exitSample}) {
     };
   }, [
     togglePlay,
+    hasPendingMarks,
     stepFrame,
     stepNote,
     seekTo,
@@ -1473,7 +1542,19 @@ function Review({exitSample}) {
     toggleLoop,
   ]);
 
-  const handleVideoFile = (file, isCompare = false, confirmed = false) => {
+  const endComparison = () => {
+    if (compareUrl) URL.revokeObjectURL(compareUrl);
+    replacementRef.current.secondary = null;
+    setCompareUrl(null);
+    setCompareName("");
+    setCompareRatio(null);
+    setFlipToV2(false);
+    setCompareView("single");
+    setIsDraggingWipe(false);
+    setWipePct(50);
+  };
+
+  const handleVideoFile = async (file, isCompare = false, confirmed = false) => {
     if (!file) return;
     if (sample) {
       flashToast("Exit the sample to review your own files.");
@@ -1485,25 +1566,44 @@ function Review({exitSample}) {
     }
     if (!isCompare && !confirmed && (notes.length || noteText.trim() || draftMarks.length || (videoUrl && transcriptRaw.trim()))
         && (videoUrl || (videoName && file.name !== videoName))) {
+      pauseForNote();
       setPendingFile(file);
       return;
     }
     const url = URL.createObjectURL(file);
+    if (isCompare && hasPendingMarks()) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    if (isCompare ? compareUrl : videoUrl) {
+      const key = isCompare ? "secondary" : "primary";
+      replacementRef.current[key] = url;
+      const ready = await canReplaceVideo(url);
+      if (replacementRef.current[key] !== url) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      replacementRef.current[key] = null;
+      if (!ready) {
+        URL.revokeObjectURL(url);
+        flashToast("Replacement could not play. Your current cut is still open.");
+        return;
+      }
+    }
     if (isCompare) {
       if (compareUrl) URL.revokeObjectURL(compareUrl);
       setCompareUrl(url);
+      setCompareRatio(null);
       setCompareName(file.name);
       setCompareView("wipe");
+      setWipePct(50);
       setFlipToV2(false);
     } else {
       if (videoUrl) {
         URL.revokeObjectURL(videoUrl);
         setTranscriptRaw("");
       }
-      if (compareUrl) URL.revokeObjectURL(compareUrl);
-      setCompareUrl(null);
-      setFlipToV2(false);
-      setCompareView("single");
+      endComparison();
       setLoopRange(false);
       setVideoUrl(url);
       setVideoName(file.name);
@@ -1635,7 +1735,7 @@ function Review({exitSample}) {
     const useCompare =
       compareView === "single" && flipToV2 && compareUrl && compareVideoRef.current?.videoWidth;
     const v = useCompare ? compareVideoRef.current : videoRef.current;
-    if (!v || !v.videoWidth || !v.videoHeight) return null;
+    if (!v || !v.videoWidth || !v.videoHeight || v.seeking || v.readyState < 2) return null;
     try {
       const off = document.createElement("canvas");
       const maxW = 1280;
@@ -1652,7 +1752,7 @@ function Review({exitSample}) {
       ctx.fillRect(14, 14, 128, 30);
       ctx.fillStyle = "#72DFA5";
       ctx.font = "600 14px ui-monospace, SFMono-Regular, monospace";
-      ctx.fillText(formatTime(currentTime), 24, 34);
+      ctx.fillText(preciseTime(currentTime), 24, 34);
       return off.toDataURL("image/png");
     } catch {
       return null;
@@ -1670,6 +1770,15 @@ function Review({exitSample}) {
 
   const handleCanvasPointerDown = (e) => {
     if (!drawEnabled || !videoUrl) return;
+    if (currentView === "v2" && compareVideoRef.current && currentTime >= compareVideoRef.current.duration) {
+      return flashToast("The second cut has ended. Go back to a frame in v2.");
+    }
+    if (draftMarks.length >= 50) return flashToast("Save this note before adding more marks.");
+    if (compareView === "wipe") {
+      setCompareView("single");
+      setFlipToV2(false);
+      return flashToast("Choose v1 or v2, then mark that frame.");
+    }
     e.preventDefault();
     if (videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
@@ -1697,7 +1806,9 @@ function Review({exitSample}) {
       const copy = [...prev];
       const last = { ...copy[copy.length - 1] };
       if (last.kind === "freehand") {
-        last.points = [...last.points, pt];
+        // Keep endpoints and simplify long strokes to stay inside the JSON import limit.
+        const points = last.points.length < 500 ? last.points : last.points.filter((_, i) => i % 2 === 0);
+        last.points = [...points, pt];
       } else {
         last.points = [last.points[0], pt];
       }
@@ -1719,7 +1830,12 @@ function Review({exitSample}) {
     if (notes.length >= MAX_IMPORT_NOTES) return flashToast("500 notes reached. Export the session before starting another.");
     const trimmed = noteText.trim();
     if (!trimmed && draftMarks.length === 0) return;
+    if (currentView === "v2" && compareVideoRef.current && currentTime >= compareVideoRef.current.duration) {
+      return flashToast("The second cut has ended. Go back to a frame in v2.");
+    }
+    if (trimmed.length > 2000) return flashToast("Split this note into parts of 2,000 characters or less.");
     const png = draftMarks.length > 0 ? captureAnnotatedFrame() : null;
+    if (draftMarks.length && !png) return flashToast("Frame unavailable. Let the video load, then add this note again.");
     const bike =
       bikeOpen && (bikeFailed.trim() || bikeWhy.trim() || bikeRule.trim())
         ? {
@@ -1730,17 +1846,18 @@ function Review({exitSample}) {
         : null;
 
     const startTs =
-      rangeStartSec !== null ? Number(rangeStartSec.toFixed(2)) : Number(currentTime.toFixed(2));
+      Number((rangeStartSec ?? videoRef.current?.currentTime ?? currentTime).toFixed(6));
     const entry = {
       id: `note-${Date.now()}`,
       timestampSec: startTs,
+      sourceCut,
       endTimestampSec:
-        rangeEndSec !== null && rangeEndSec > startTs + 0.1
-          ? Number(rangeEndSec.toFixed(2))
+        rangeEndSec !== null && rangeEndSec > startTs
+          ? Number(rangeEndSec.toFixed(6))
           : null,
-      spokenQuote: currentQuote || undefined,
+      spokenQuote: findQuoteAtTime(transcriptEntries, startTs) || undefined,
       category: noteCategory,
-      text: trimmed || "See circled area on frame.",
+      text: trimmed || "See the marked area on the frame.",
       marks: draftMarks,
       annotatedPng: png,
       bikeMethod: bike,
@@ -1752,6 +1869,7 @@ function Review({exitSample}) {
     setQuery(""); setCategoryFilter("");
     setNotes((prev) => [...prev, entry].sort((a, b) => a.timestampSec - b.timestampSec));
     setActiveNoteId(entry.id);
+    noteInputRef.current?.blur();
     setNoteText("");
     setDraftMarks([]);
     setRangeStartSec(null);
@@ -1822,6 +1940,7 @@ function Review({exitSample}) {
         return;
       }
       normalized.sort((a, b) => a.timestampSec - b.timestampSec);
+      savedHere.current = raw;
       setNotes(normalized);
       if (typeof parsed.videoName === "string") setVideoName(parsed.videoName.slice(0,255));
       if (typeof parsed.projectGoal === "string") {
@@ -1940,6 +2059,7 @@ function Review({exitSample}) {
       notes: notes.map((n) => ({
         id: n.id,
         timestampSec: n.timestampSec,
+        sourceCut: n.sourceCut,
         endTimestampSec: n.endTimestampSec,
         spokenQuote: n.spokenQuote,
         category: n.category,
@@ -2053,9 +2173,10 @@ function Review({exitSample}) {
     } else {
       openNotes.forEach((n, idx) => {
         const span = n.endTimestampSec
-          ? `${formatTime(n.timestampSec)} -> ${formatTime(n.endTimestampSec)}`
-          : formatTime(n.timestampSec);
+          ? `${preciseTime(n.timestampSec)} -> ${preciseTime(n.endTimestampSec)}`
+          : preciseTime(n.timestampSec);
         header.push(`${idx + 1}. **[${span}] [${n.category.toUpperCase()}]** ${n.text}`);
+        if (n.sourceCut && n.sourceCut !== videoName) header.push(`   - Reviewed cut: ${n.sourceCut}`);
         if (n.spokenQuote) {
           header.push(`   - Spoken line: "${n.spokenQuote}"`);
         }
@@ -2064,7 +2185,7 @@ function Review({exitSample}) {
             `   - Screen markup (${n.marks.length}): ${n.marks.map(describeMark).join("; ")}`
           );
           if (n.annotatedPng) {
-            header.push(`   - Annotated frame attached: note-${idx + 1}-${formatTime(n.timestampSec).replace(/[:.]/g, "-")}.png`);
+            header.push(`   - Frame to send separately: note-${notes.indexOf(n) + 1}-${preciseTime(n.timestampSec).replace(/[:.]/g, "-")}.png`);
           }
         }
         if (n.bikeMethod && editorMode !== "human") {
@@ -2139,7 +2260,7 @@ function Review({exitSample}) {
         surfaceAlt: "bg-[#181B1A] border-[#2A2D2B]",
         muted: "text-[#9CA8A1]",
         chip: "bg-[#1C211F] text-[#D7E3DC] border-[#2C3531] hover:border-[#3F7F5E]",
-        input: "bg-[#0B0D0C] border-[#2A2D2B] text-[#F2F0EF] placeholder-[#6B7670] focus:border-[#72DFA5]",
+        input: "bg-[#0B0D0C] border-[#2A2D2B] text-[#F2F0EF] placeholder-[#99A59F] focus:border-[#72DFA5]",
         accentBtn: "bg-[#0F583D] hover:bg-[#176E4E] text-[#F2F0EF]",
         mintText: "text-[#72DFA5]",
         timeBadge: "bg-[#0F583D]/25 text-[#72DFA5] border-[#3F7F5E]/40",
@@ -2152,7 +2273,7 @@ function Review({exitSample}) {
         surfaceAlt: "bg-[#F7F6F5] border-[#E3DFDB]",
         muted: "text-[#58635D]",
         chip: "bg-[#F2F0EF] text-[#1F2723] border-[#D7D2CE] hover:border-[#0F583D]",
-        input: "bg-[#FFFFFF] border-[#D4CFCB] text-[#141715] placeholder-[#8A938E] focus:border-[#0F583D]",
+        input: "bg-[#FFFFFF] border-[#D4CFCB] text-[#141715] placeholder-[#646F69] focus:border-[#0F583D]",
         accentBtn: "bg-[#0F583D] hover:bg-[#0B4530] text-[#FFFFFF]",
         mintText: "text-[#0F583D]",
         timeBadge: "bg-[#0F583D]/12 text-[#0F583D] border-[#0F583D]/25",
@@ -2160,6 +2281,9 @@ function Review({exitSample}) {
         swatchIdle: "border-[#B8B2AD] opacity-90",
       };
 
+  const sideBySide = Boolean(compareUrl && compareView === "side");
+  const ratio = currentView === "v2" && compareRatio ? compareRatio : (videoMeta.width || 16) / (videoMeta.height || 9);
+  const stageWidth = `min(${sideBySide ? "calc(50% - 1px)" : "100%"}, ${430 * ratio}px, ${47 * ratio}svh)`;
   const activePromptText =
     activePromptTab === "feedback" ? masterFeedbackPrompt : learningPassPrompt;
 
@@ -2171,12 +2295,12 @@ function Review({exitSample}) {
       onDragLeave={onPageDragLeave}
       onDrop={onPageDrop}
     >
-      <dialog ref={swapDialog} onClose={() => setPendingFile(null)}
+      <dialog ref={swapDialog} aria-labelledby="swap-heading" onClose={() => setPendingFile(null)}
         className={`m-auto w-[min(92vw,400px)] p-6 border rounded-2xl backdrop:bg-black/70 ${t.surface} ${dark ? "text-white" : "text-black"}`}>
-        <h2 className="font-semibold text-lg">Replace the current video?</h2>
+        <h2 className="font-semibold text-lg" id="swap-heading">Replace the current video?</h2>
         <p className={`text-sm mt-2 mb-5 ${t.muted}`}>Your notes keep their timecodes. The comparison, current marks and range will reset. Paste any transcript again for this cut.</p>
         <div className="flex justify-end gap-2 text-sm">
-          <button onClick={() => swapDialog.current.close()} className={`rounded-lg px-3 py-2 border ${t.chip}`}>Cancel</button>
+          <button autoFocus onClick={() => swapDialog.current.close()} className={`rounded-lg px-3 py-2 border ${t.chip}`}>Cancel</button>
           <button onClick={() => {handleVideoFile(pendingFile, false, true); swapDialog.current.close();}} className={`rounded-lg px-3 py-2 ${t.accentBtn}`}>Keep notes and replace</button>
         </div>
       </dialog>
@@ -2185,10 +2309,13 @@ function Review({exitSample}) {
       <header className={`sticky top-0 z-30 border-b ${t.surface} backdrop-blur-md bg-opacity-95`}>
         <div className="max-w-7xl mx-auto px-4 min-h-14 py-2 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <VibeMark dark={dark} />
-            <div className="flex items-baseline gap-2 truncate">
-              <a href="https://github.com/paytonbilodeau/vibe-feedback" target="_blank" rel="noopener noreferrer" className="font-semibold tracking-tight text-base">Vibe Feedback</a>
-              {videoUrl && <span className={`text-xs hidden md:inline truncate max-w-64 ${t.muted}`}>{sample ? "Sample review" : videoName}</span>}
+            <a href="https://github.com/paytonbilodeau/vibe-feedback" target="_blank" rel="noopener noreferrer"
+              aria-label="Vibe Feedback guide" className="inline-flex items-center gap-2.5 font-semibold tracking-tight text-base">
+              <VibeMark dark={dark} />
+              <span className={videoUrl ? "hidden sm:inline" : ""}>Vibe Feedback</span>
+            </a>
+            <div className="hidden md:flex items-baseline gap-2 truncate">
+              {videoUrl && <span className={`text-xs truncate max-w-64 ${t.muted}`}>{sample ? "Sample review" : videoName}</span>}
             </div>
           </div>
 
@@ -2196,15 +2323,16 @@ function Review({exitSample}) {
             {sample && <button onClick={exitSample} className={`text-xs px-3 py-2 rounded-lg border ${t.chip}`}>Exit sample</button>}
             {videoUrl && !sample && (
               <label
-                className={`cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition active:scale-[0.97] ${t.chip}`}
+                className={`cursor-pointer focus-within:ring-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition active:scale-[0.97] ${t.chip}`}
                 title="Load a second version (v2) to compare side by side"
               >
                 <Columns className="w-3.5 h-3.5" />
-                <span>{compareUrl ? "Swap v2" : "Compare v2"}</span>
+                <span>{compareUrl ? "Swap v2" : "Compare"}</span>
                 <input
                   type="file"
                   accept="video/*"
-                  className="hidden"
+                  aria-label="Compare with another video"
+                  className="sr-only"
                   onChange={(e) => {
                     handleVideoFile(e.target.files?.[0], true);
                     e.target.value = "";
@@ -2220,33 +2348,27 @@ function Review({exitSample}) {
                 }`}
               >
                 {[
-                  ["single", flipToV2 ? "v2" : "v1"],
-                  ["wipe", "Wipe"],
-                  ["side", "Side"],
-                ].map(([mode, lbl]) => (
+                  ["v1", "v1", videoName],
+                  ["v2", "v2", `${compareName} · v1 audio`],
+                  ["wipe", "Wipe", "Drag to compare"],
+                  ["side", "Side", "Side by side"],
+                ].map(([mode, label, title]) => (
                   <button
                     key={mode}
+                    title={title}
+                    aria-pressed={currentView === mode}
                     onClick={() => {
-                      if (mode === "single" && compareView === "single") {
-                        setFlipToV2((f) => !f);
-                      } else {
-                        setCompareView(mode);
-                      }
+                      if (hasPendingMarks()) return;
+                      setCompareView(mode === "v1" || mode === "v2" ? "single" : mode);
+                      setFlipToV2(mode === "v2");
                     }}
-                    title={
-                      mode === "single"
-                        ? "Single view (press \\ to flip v1 / v2)"
-                        : mode === "wipe"
-                          ? "Draggable Wipe Curtain comparison"
-                          : "Side-by-side comparison"
-                    }
-                    className={`px-2 py-1.5 text-xs font-medium transition ${
-                      compareView === mode ? t.accentBtn : t.chip
-                    } border-0 rounded-none`}
+                    className={`px-2.5 py-1.5 text-xs font-medium transition ${currentView === mode ? t.accentBtn : t.chip}`}
                   >
-                    {lbl}
+                    {label}
                   </button>
                 ))}
+                <button aria-label="End comparison" title="End comparison" onClick={() => {if (!hasPendingMarks()) endComparison();}}
+                  className={`p-2 ${t.chip}`}><X className="w-3 h-3" /></button>
               </div>
             )}
 
@@ -2255,6 +2377,8 @@ function Review({exitSample}) {
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition active:scale-[0.97] ${
                 transcriptEntries.length > 0 ? t.accentBtn : t.chip
               }`}
+              aria-label={transcriptEntries.length ? `SRT (${transcriptEntries.length})` : "Add SRT"}
+              aria-expanded={transcriptOpen}
               title="Paste SRT or transcript to auto-quote the exact spoken line at each timestamp"
             >
               <FileText className="w-3.5 h-3.5" />
@@ -2294,6 +2418,7 @@ function Review({exitSample}) {
                 <span>Optional SRT / WebVTT / Timestamped Transcript (auto-quotes the spoken line when you pause)</span>
               </div>
               <button
+                aria-label="Close transcript"
                 onClick={() => setTranscriptOpen(false)}
                 className={`p-1 rounded hover:opacity-80 ${t.muted}`}
               >
@@ -2301,6 +2426,7 @@ function Review({exitSample}) {
               </button>
             </div>
             <textarea
+              aria-label="Transcript"
               value={transcriptRaw}
               onChange={(e) => setTranscriptRaw(e.target.value)}
               rows={4}
@@ -2377,30 +2503,18 @@ function Review({exitSample}) {
                     if (isDraggingWipe) updateWipeFromPointer(e.clientX);
                   }}
                   onPointerUp={() => setIsDraggingWipe(false)}
-                  onPointerLeave={() => setIsDraggingWipe(false)}
-                  className={`relative bg-black select-none ${
-                    compareView === "side" && compareUrl
-                      ? "grid grid-cols-2 gap-0.5"
-                      : "flex items-center justify-center"
-                  }`}
+                  onPointerCancel={() => setIsDraggingWipe(false)}
+                  className="relative bg-black select-none flex items-center justify-center gap-0.5"
                 >
                   <div
                     ref={wipeStageRef}
-                    style={
-                      compareView === "side" && compareUrl
-                        ? undefined
-                        : {
-                            width: `min(100%, ${((430 * (videoMeta.width || 16)) / Math.max(1, videoMeta.height || 9)).toFixed(1)}px)`,
-                            aspectRatio: `${videoMeta.width || 16} / ${videoMeta.height || 9}`,
-                            maxHeight: "430px",
-                          }
-                    }
-                    className={`relative ${compareView === "side" && compareUrl ? "w-full" : ""}`}
+                    style={{width: stageWidth, aspectRatio: ratio}}
+                    className="relative"
                   >
                     <video
                       ref={videoRef}
                       src={videoUrl}
-                      className={`w-full ${compareView === "side" && compareUrl ? "max-h-[430px]" : "h-full"} object-contain bg-black block`}
+                      className="w-full h-full object-contain bg-black block"
                       playsInline
                       onClick={() => {
                         if (!drawEnabled) togglePlay();
@@ -2457,27 +2571,30 @@ function Review({exitSample}) {
                         node.play().catch(() => {});
                       }}
                       onPlay={() => setIsPlaying(true)}
-                      onPause={() => setIsPlaying(false)}
+                      onPause={e => {setIsPlaying(false); setCurrentTime(e.currentTarget.currentTime);}}
                     />
 
-                    {/* Instant v2 Flip & Wipe Curtain Overlay (zero reload flash) */}
-                    {compareUrl && compareView !== "side" && (
+                    {/* Keep the same v2 decoder and the same canvas geometry across views. */}
+                    {compareUrl && (
                       <video
                         ref={compareVideoRef}
                         src={compareUrl}
                         muted
                         playsInline
-                        style={
-                          compareView === "wipe"
-                            ? { clipPath: `inset(0 ${100 - wipePct}% 0 0)` }
-                            : undefined
-                        }
-                        className={`absolute inset-0 w-full h-full object-contain bg-black pointer-events-none ${
-                          compareView === "wipe"
-                            ? "opacity-100"
-                            : flipToV2
-                              ? "opacity-100"
-                              : "opacity-0"
+                        onLoadedMetadata={e => {
+                          const v = e.currentTarget;
+                          if (v.videoHeight) setCompareRatio(v.videoWidth / v.videoHeight);
+                        }}
+                        onError={() => {
+                          endComparison();
+                          flashToast("The second video could not play. Try an H.264 MP4.");
+                        }}
+                        style={{
+                          left: sideBySide ? "calc(100% + 2px)" : 0,
+                          clipPath: compareView === "wipe" ? `inset(0 ${100 - wipePct}% 0 0)` : undefined,
+                        }}
+                        className={`absolute top-0 w-full h-full object-contain bg-black pointer-events-none ${
+                          currentView === "v1" ? "opacity-0" : "opacity-100"
                         }`}
                       />
                     )}
@@ -2486,13 +2603,27 @@ function Review({exitSample}) {
                     {compareView === "wipe" && compareUrl && (
                       <>
                         <div
+                          role="slider"
+                          aria-label="Comparison split"
+                          aria-valuenow={Math.round(wipePct)}
+                          aria-valuetext={`${Math.round(wipePct)}% v2`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            const offsets = {ArrowLeft: -2, ArrowRight: 2, Home: -100, End: 100};
+                            if (!Object.hasOwn(offsets, e.key)) return;
+                            e.preventDefault();
+                            setWipePct(p => Math.max(0, Math.min(100, p + offsets[e.key])));
+                          }}
                           onPointerDown={(e) => {
                             e.preventDefault();
+                            e.currentTarget.setPointerCapture(e.pointerId);
                             setIsDraggingWipe(true);
                             updateWipeFromPointer(e.clientX);
                           }}
                           style={{ left: `${wipePct}%` }}
-                          className="absolute top-0 bottom-0 -translate-x-1/2 w-6 cursor-ew-resize z-20 flex items-center justify-center"
+                          className="absolute top-0 bottom-0 -translate-x-1/2 w-7 touch-none cursor-ew-resize z-20 flex items-center justify-center"
                           title="Drag to wipe between v2 (left) and v1 (right)"
                         >
                           <div className="w-0.5 h-full bg-[#72DFA5] shadow-[0_0_8px_rgba(114,223,165,0.8)]" />
@@ -2500,10 +2631,10 @@ function Review({exitSample}) {
                             <ArrowLeftRight className="w-3.5 h-3.5" />
                           </div>
                         </div>
-                        <span className="absolute bottom-2.5 left-2.5 z-10 px-2 py-0.5 rounded-md text-[11px] font-mono bg-black/75 text-[#72DFA5] border border-[#72DFA5]/40 pointer-events-none">
+                        <span className="absolute bottom-2.5 left-2.5 z-10 truncate max-w-[43%] px-2 py-0.5 rounded-md text-[11px] font-mono bg-black/75 text-[#72DFA5] border border-[#72DFA5]/40 pointer-events-none">
                           v2 · {compareName}
                         </span>
-                        <span className="absolute bottom-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md text-[11px] font-mono bg-black/75 text-[#F2F0EF] border border-white/15 pointer-events-none">
+                        <span className="absolute bottom-2.5 right-2.5 z-10 truncate max-w-[43%] px-2 py-0.5 rounded-md text-[11px] font-mono bg-black/75 text-[#F2F0EF] border border-white/15 pointer-events-none">
                           v1 · {videoName}
                         </span>
                       </>
@@ -2543,6 +2674,7 @@ function Review({exitSample}) {
                       onPointerMove={handleCanvasPointerMove}
                       onPointerUp={handleCanvasPointerUp}
                       onPointerLeave={handleCanvasPointerUp}
+                      onPointerCancel={handleCanvasPointerUp}
                       className={`absolute inset-0 w-full h-full z-10 transition-opacity duration-150 ${
                         isPlaying && !drawEnabled ? "opacity-0" : "opacity-100"
                       } ${
@@ -2554,9 +2686,10 @@ function Review({exitSample}) {
 
                     {/* Subtle status badge */}
                     <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 pointer-events-none">
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-black/75 text-[#72DFA5] border border-white/10 tabular-nums">
+                      <span className={`${sideBySide ? "hidden" : "hidden sm:block"} px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-black/75 text-[#72DFA5] border border-white/10 tabular-nums`}>
                         {formatTime(currentTime)} / {formatTime(duration)}
                       </span>
+                      {sideBySide && <span className="text-[11px] font-mono bg-black/75 px-2 rounded-md text-white">v1</span>}
                       {compareView === "single" && compareUrl && (
                         <span
                           className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border ${
@@ -2576,16 +2709,9 @@ function Review({exitSample}) {
                     </div>
                   </div>
 
-                  {compareView === "side" && compareUrl && (
-                    <div className="relative w-full border-l border-[#252525]">
-                      <video
-                        ref={compareVideoRef}
-                        src={compareUrl}
-                        muted
-                        playsInline
-                        className="w-full max-h-[430px] object-contain bg-black block"
-                      />
-                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[11px] font-mono bg-black/75 text-[#F2F0EF] border border-white/10">
+                  {sideBySide && (
+                    <div className="relative pointer-events-none self-stretch" style={{width: stageWidth}}>
+                      <span className="absolute top-2.5 left-2.5 max-w-[86%] truncate px-2 py-0.5 rounded-md text-[11px] font-mono bg-black/75 text-[#72DFA5] border border-white/10">
                         v2 · {compareName}
                       </span>
                     </div>
@@ -2635,6 +2761,7 @@ function Review({exitSample}) {
                       step={0.05}
                       value={currentTime}
                       aria-label="Seek video"
+                      aria-valuetext={`${preciseTime(currentTime)} of ${preciseTime(duration)}`}
                       onChange={(e) => seekTo(Number(e.target.value))}
                       className="w-full accent-[#72DFA5] cursor-pointer relative z-10"
                     />
@@ -2650,14 +2777,14 @@ function Review({exitSample}) {
                         >
                           <button
                             onClick={() => jumpToNote(n)}
-                            aria-label={`Jump to ${formatTime(n.timestampSec)}: ${n.text}`}
+                            aria-label={`Jump to ${preciseTime(n.timestampSec)}: ${n.text}`}
                             className={`w-2.5 h-2.5 rounded-full border border-black hover:scale-125 transition block ${
                               n.resolved ? "bg-[#6B7670]" : "bg-[#72DFA5]"
                             }`}
                           />
                           {hoveredPinId === n.id && (
                             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap max-w-[240px] truncate px-2 py-1 rounded-md text-[11px] font-mono bg-[#0B0D0C] text-[#F2F0EF] border border-[#3F7F5E] shadow-xl pointer-events-none z-30">
-                              {formatTime(n.timestampSec)} · {n.text}
+                              {preciseTime(n.timestampSec)} · {n.text}
                             </div>
                           )}
                         </div>
@@ -2670,7 +2797,7 @@ function Review({exitSample}) {
                       <button
                         onClick={() => stepFrame(-1)}
                         className={`p-1.5 rounded-lg border transition active:scale-[0.97] ${t.chip}`}
-                        title="Previous frame ([)"
+                        aria-label="Previous frame" title="Previous frame ([)"
                       >
                         <SkipBack className="w-3.5 h-3.5" />
                       </button>
@@ -2695,26 +2822,20 @@ function Review({exitSample}) {
                       <button
                         onClick={() => stepFrame(1)}
                         className={`p-1.5 rounded-lg border transition active:scale-[0.97] ${t.chip}`}
-                        title="Next frame (])"
+                        aria-label="Next frame" title="Next frame (])"
                       >
                         <SkipForward className="w-3.5 h-3.5" />
                       </button>
 
-                      {/* Speed pills */}
-                      <div className="flex items-center gap-1 ml-1">
-                        {SPEEDS.map((s) => (
-                          <button
-                            key={s}
-                            onClick={() => setSpeed(s)}
-                            className={`px-2 py-1 rounded-md text-[11px] font-mono tabular-nums border transition ${
-                              playbackRate === s ? t.accentBtn : t.chip
-                            }`}
-                          >
-                            {s}x
-                          </button>
-                        ))}
-                      </div>
-                      <label className={`ml-1 inline-flex items-center rounded-md border px-1.5 py-1 ${t.chip}`}>
+                      <select
+                        aria-label="Playback speed"
+                        value={playbackRate}
+                        onChange={e => setSpeed(Number(e.target.value))}
+                        className={`h-7 rounded-lg border text-xs font-mono px-1 cursor-pointer ${t.chip}`}
+                      >
+                        {SPEEDS.map(s => <option value={s} key={s}>{s}x</option>)}
+                      </select>
+                      <label className={`inline-flex items-center h-7 rounded-lg border px-1.5 focus-within:ring-2 ${t.chip}`}>
                         <select
                           aria-label="Timeline frame rate"
                           value={timelineFps}
@@ -2728,23 +2849,24 @@ function Review({exitSample}) {
                           ))}
                         </select>
                       </label>
+                    </div>
+
+                    {/* Drawing Tool Strip */}
+                    <div className="flex items-center gap-1 flex-wrap">
                       {/* Safe-Zone Guide Cycle */}
                       <button
                         onClick={() =>
                           setSafeGuide((g) => (g === "off" ? "9:16" : g === "9:16" ? "16:9" : "off"))
                         }
+                        aria-label={`Safe-zone guides: ${safeGuide}`}
                         title="Toggle non-destructive safe-zone framing guides (9:16 social / 16:9 title safe)"
-                        className={`px-2 py-1 rounded-md text-[11px] font-medium border inline-flex items-center gap-1 ml-1 transition active:scale-[0.97] ${
+                        className={`px-2 py-1 rounded-md text-[11px] font-medium border inline-flex h-7 items-center gap-1 mr-1 transition active:scale-[0.97] ${
                           safeGuide !== "off" ? t.accentBtn : t.chip
                         }`}
                       >
                         <Frame className="w-3 h-3" />
-                        <span>{safeGuide === "off" ? "Guides" : safeGuide}</span>
+                        <span className={safeGuide === "off" ? "hidden sm:inline" : ""}>{safeGuide === "off" ? "Guides" : safeGuide}</span>
                       </button>
-                    </div>
-
-                    {/* Drawing Tool Strip */}
-                    <div className="flex items-center gap-1 flex-wrap">
                       {DRAW_TOOLS.map((tool) => {
                         const Icon = tool.icon;
                         const active = drawEnabled && activeTool === tool.id;
@@ -2763,6 +2885,8 @@ function Review({exitSample}) {
                                 setActiveTool(tool.id);
                               }
                             }}
+                            aria-pressed={active}
+                            aria-label={tool.label}
                             title={`${tool.label} (${tool.shortcut})`}
                             className={`p-1.5 rounded-lg border transition active:scale-[0.97] ${
                               active ? t.accentBtn : t.chip
@@ -2774,7 +2898,7 @@ function Review({exitSample}) {
                       })}
 
                       {/* Color swatches */}
-                      <div className="flex items-center gap-1 px-1">
+                      {drawEnabled && <div className="flex items-center gap-2 px-1">
                         {MARK_COLORS.map((hex) => (
                           <button
                             key={hex}
@@ -2785,10 +2909,11 @@ function Review({exitSample}) {
                                 ? "ring-2 ring-[#72DFA5] scale-110 border-black"
                                 : t.swatchIdle
                             }`}
+                            aria-pressed={activeColor === hex}
                             aria-label={`Color ${hex}`}
                           />
                         ))}
-                      </div>
+                      </div>}
 
                       {draftMarks.length > 0 && (
                         <>
@@ -2810,14 +2935,15 @@ function Review({exitSample}) {
                       )}
 
                       {!sample && <label
-                        className={`cursor-pointer p-1.5 rounded-lg border ${t.chip}`}
+                        className={`cursor-pointer p-1.5 rounded-lg border focus-within:ring-2 ${t.chip}`}
                         title="Replace video file"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <input
                           type="file"
                           accept="video/*"
-                          className="hidden"
+                          aria-label="Replace video"
+                          className="sr-only"
                           onChange={(e) => {
                             handleVideoFile(e.target.files?.[0], false);
                             e.target.value = "";
@@ -2832,15 +2958,44 @@ function Review({exitSample}) {
           </div>
 
           {/* Auto-Timestamped Feedback Composer */}
-          {videoUrl && <div className={`rounded-2xl border p-4 ${t.surface}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`px-2 py-0.5 rounded-md text-xs font-mono font-semibold border tabular-nums ${t.timeBadge}`}>
-                  @ {formatTime(rangeStartSec !== null ? rangeStartSec : currentTime)}
-                  {rangeEndSec !== null && rangeEndSec > (rangeStartSec !== null ? rangeStartSec : currentTime)
-                    ? ` -> ${formatTime(rangeEndSec)}`
-                    : ""}
-                </span>
+          {videoUrl && <div className={`rounded-2xl border p-3 ${t.surface}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={jumpRef}
+                  type="text"
+                  aria-label="Jump to time"
+                  aria-invalid={jumpError}
+                  title="Go to time (G). Enter minutes:seconds or elapsed seconds, then press Enter."
+                  value={jumpTime ?? (isPlaying ? formatTime(currentTime) : preciseTime(currentTime))}
+                  maxLength={16}
+                  onFocus={e => {
+                    pauseForNote();
+                    setJumpTime(preciseTime(videoRef.current?.currentTime));
+                    e.target.select();
+                  }}
+                  onChange={e => {setJumpTime(e.target.value); setJumpError(false);}}
+                  onBlur={() => {setJumpTime(null); setJumpError(false);}}
+                  onKeyDown={e => {
+                    if (e.key === "Escape") return e.currentTarget.blur();
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    const time = parseReviewTime(e.currentTarget.value, duration);
+                    if (time === null) {
+                      setJumpError(true);
+                      flashToast(`Use seconds or mm:ss, up to ${formatTime(duration)}.`);
+                      return;
+                    }
+                    seekTo(time);
+                    e.currentTarget.blur();
+                  }}
+                  className={`w-[5.75rem] text-center h-7 rounded-lg text-xs font-mono font-semibold border tabular-nums ${t.timeBadge}`}
+                />
+                {rangeStartSec !== null && (
+                  <span className={`text-xs font-mono ${t.mintText}`}>
+                    {preciseTime(rangeStartSec)}{rangeEndSec !== null ? ` → ${preciseTime(rangeEndSec)}` : " →"}
+                  </span>
+                )}
 
                 {videoUrl && (
                   <>
@@ -2851,7 +3006,7 @@ function Review({exitSample}) {
                       }`}
                       title="Mark In point (I)"
                     >
-                      In (I)
+                      In
                     </button>
                     <button
                       onClick={markRangeOut}
@@ -2860,7 +3015,7 @@ function Review({exitSample}) {
                       }`}
                       title="Mark Out point (O)"
                     >
-                      Out (O)
+                      Out
                     </button>
                     <button
                       type="button"
@@ -2902,20 +3057,23 @@ function Review({exitSample}) {
                   className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border transition ${
                     isDictating ? "bg-[#FF4D4D] text-white border-[#FF4D4D]" : t.chip
                   }`}
+                  aria-label={isDictating ? "Stop dictation" : "Voice"}
                   title="Click or hold V to dictate voice feedback"
                 >
                   {isDictating ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                  <span>{isDictating ? "Listening..." : "Voice (V)"}</span>
+                  <span className="hidden sm:inline">{isDictating ? "Listening..." : "Voice"}</span>
                 </button>
                 <button
-                  onClick={() => setBikeOpen((b) => !b)}
+                  onClick={() => { pauseForNote(); setBikeOpen(b => !b); }}
+                  aria-label="Save a rule"
+                  aria-expanded={bikeOpen}
                   className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg border transition ${
                     bikeOpen ? t.accentBtn : t.chip
                   }`}
                   title="Bike Method: turn this feedback into a permanent editing rule"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Save a rule</span>
+                  <span className="hidden sm:inline">Save a rule</span>
                 </button>
               </div>
             </div>
@@ -2926,7 +3084,53 @@ function Review({exitSample}) {
               </div>
             )}
 
-            <div className="flex gap-3 mb-2.5 items-start">
+            <textarea
+              ref={noteInputRef}
+              aria-label="New note"
+              onFocus={pauseForNote}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  addNote();
+                }
+              }}
+              rows={2}
+              placeholder="New note · What should change here?"
+              className={`block w-full rounded-xl border px-3 py-2 text-sm outline-none resize-none ${t.input}`}
+            />
+
+            {bikeOpen && (
+              <div className={`mt-2.5 p-3 rounded-xl border grid grid-cols-1 sm:grid-cols-3 gap-2 ${t.surfaceAlt}`}>
+                <input
+                  maxLength={600}
+                  value={bikeFailed}
+                  aria-label="What failed?"
+                  onChange={(e) => setBikeFailed(e.target.value)}
+                  placeholder="What failed?"
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
+                />
+                <input
+                  maxLength={600}
+                  value={bikeWhy}
+                  aria-label="Why does it hurt the viewer?"
+                  onChange={(e) => setBikeWhy(e.target.value)}
+                  placeholder="Why does it hurt the viewer?"
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
+                />
+                <input
+                  maxLength={600}
+                  value={bikeRule}
+                  aria-label="Permanent rule"
+                  onChange={(e) => setBikeRule(e.target.value)}
+                  placeholder="Permanent rule (never/always...)"
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
+                />
+              </div>
+            )}
+
+            <div className="mt-2 flex items-center gap-2 flex-wrap">
               <select aria-label="Note category" value={noteCategory} onChange={e => setNoteCategory(e.target.value)}
                 className={`text-xs font-medium rounded-lg border px-2 py-1.5 ${t.input}`}>
                 {CATEGORIES.map(cat => <option value={cat.id} key={cat.id}>{cat.id === "other" ? "General" : cat.label}</option>)}
@@ -2948,56 +3152,11 @@ function Review({exitSample}) {
                 </button>
               ))}
               </div></details>
-            </div>
-
-            <textarea
-              ref={noteInputRef}
-              aria-label="New note"
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  addNote();
-                }
-              }}
-              rows={2}
-              placeholder="What should change here?"
-              className={`w-full rounded-xl border px-3 py-2.5 text-sm outline-none resize-none ${t.input}`}
-            />
-
-            {bikeOpen && (
-              <div className={`mt-2.5 p-3 rounded-xl border grid grid-cols-1 sm:grid-cols-3 gap-2 ${t.surfaceAlt}`}>
-                <input
-                  value={bikeFailed}
-                  onChange={(e) => setBikeFailed(e.target.value)}
-                  placeholder="What failed?"
-                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
-                />
-                <input
-                  value={bikeWhy}
-                  onChange={(e) => setBikeWhy(e.target.value)}
-                  placeholder="Why does it hurt the viewer?"
-                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
-                />
-                <input
-                  value={bikeRule}
-                  onChange={(e) => setBikeRule(e.target.value)}
-                  placeholder="Permanent rule (never/always...)"
-                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
-                />
-              </div>
-            )}
-
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <a href="https://github.com/paytonbilodeau/vibe-feedback" target="_blank" rel="noopener noreferrer" className={`sm:hidden text-xs ${t.muted}`}>Guide</a>
-              <span className={`hidden sm:block text-[11px] ${t.muted}`}>
-                Space to play · Enter with Ctrl or ⌘ to add
-              </span>
               <button
                 onClick={addNote}
+                title="Add note (Cmd/Ctrl + Enter)"
                 disabled={!noteText.trim() && draftMarks.length === 0}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition active:scale-[0.97] disabled:opacity-40 ${t.accentBtn}`}
+                className={`ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition active:scale-[0.97] disabled:opacity-40 ${t.accentBtn}`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add note</span>
@@ -3126,8 +3285,8 @@ function Review({exitSample}) {
             </div>
 
             {notes.length > 0 && <div className="flex gap-2 mb-3">
-              <input type="search" placeholder="Search notes or speech" aria-label="Search notes"
-                title="Enter for next match, Shift + Enter for previous, Escape to clear"
+              <input type="search" placeholder="Search notes" aria-label="Search notes"
+                title="Search notes, speech, type, time, cut or rule. Enter for next match, Shift + Enter for previous, Escape to clear"
                 value={query} onChange={e => setQuery(e.target.value)}
                 onKeyDown={event => {
                   if (event.nativeEvent.isComposing) return;
@@ -3158,6 +3317,16 @@ function Review({exitSample}) {
                 <button onClick={() => {setQuery(""); setCategoryFilter("");}} className={t.mintText}>Clear filters</button>
               </div>
             )}
+            {recoveryConflict && (
+              <div role="alert" className={`mb-2 text-xs rounded-lg border p-2 ${t.surfaceAlt}`}>
+                <p>This review isn't saved. Export JSON to keep it or replace the browser copy.</p>
+                <button className={`mt-1 underline ${t.mintText}`} onClick={() => {
+                  // A newer write in another tab will fail the comparison and ask again.
+                  savedHere.current = recoveryConflict.current;
+                  setNotes(list => [...list]);
+                }}>Replace saved review</button>
+              </div>
+            )}
             {undoVisible && <button onClick={() => {
               const note = undoNoteRef.current;
               if (!note || notes.length >= MAX_IMPORT_NOTES) return;
@@ -3170,12 +3339,12 @@ function Review({exitSample}) {
                 <p className="text-xs max-w-xs">
                   {notes.length && (query || categoryFilter) ? "No matching notes." : notes.length > 0
                     ? "All queued notes are marked resolved."
-                    : "Pause anywhere on your video, optionally circle the issue, and add a note. Every note auto-stamps its exact timecode."}
+                    : "Press N or click New note to pause. Type a fix or mark the frame, then add your note."}
                 </p>
               </div>
             ) : (
               <div className="space-y-2 overflow-y-auto pr-1">
-                {visibleNotes.map((n, idx) => (
+                {visibleNotes.map(n => (
                   <div
                     key={n.id}
                     data-current-note={activeNoteId === n.id}
@@ -3187,14 +3356,17 @@ function Review({exitSample}) {
                         : ""
                     } ${n.resolved ? "opacity-55" : ""}`}
                   >
+                    {n.sourceCut && n.sourceCut !== videoName && (
+                      <p className={`mb-1 truncate text-xs ${t.mintText}`} title={n.sourceCut}>Reviewed · {n.sourceCut}</p>
+                    )}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <button
                         onClick={() => jumpToNote(n)}
                         className="text-left flex items-center gap-1.5 hover:opacity-85"
                       >
                         <span className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold border tabular-nums ${t.timeBadge}`}>
-                          {formatTime(n.timestampSec)}
-                          {n.endTimestampSec ? ` -> ${formatTime(n.endTimestampSec)}` : ""}
+                          {preciseTime(n.timestampSec)}
+                          {n.endTimestampSec ? ` -> ${preciseTime(n.endTimestampSec)}` : ""}
                         </span>
                         <span className={`text-[11px] uppercase tracking-wide font-semibold ${t.muted}`}>
                           {n.category}
@@ -3212,7 +3384,7 @@ function Review({exitSample}) {
                           onClick={() => beginNoteEdit(n)}
                           className={`p-1 rounded border ${editingNoteId === n.id ? t.accentBtn : t.chip}`}
                           title="Edit note text"
-                          aria-label={`Edit note at ${formatTime(n.timestampSec)}`}
+                          aria-label={`Edit note at ${preciseTime(n.timestampSec)}`}
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -3228,7 +3400,7 @@ function Review({exitSample}) {
                             onClick={() =>
                               downloadPng(
                                 n.annotatedPng,
-                                `note-${idx + 1}-${formatTime(n.timestampSec).replace(/[:.]/g, "-")}.png`
+                                `note-${notes.indexOf(n) + 1}-${preciseTime(n.timestampSec).replace(/[:.]/g, "-")}.png`
                               )
                             }
                             className={`p-1 rounded border ${t.chip}`}
@@ -3264,6 +3436,8 @@ function Review({exitSample}) {
                       <textarea
                         autoFocus
                         rows={2}
+                        aria-label="Edit note text"
+                        maxLength={2000}
                         value={editingDraft}
                         onChange={(e) => setEditingDraft(e.target.value)}
                         onKeyDown={(e) => {
@@ -3294,7 +3468,7 @@ function Review({exitSample}) {
                     {n.annotatedPng && (
                       <img
                         src={n.annotatedPng}
-                        alt={`Annotated frame at ${formatTime(n.timestampSec)}`}
+                        alt={`Annotated frame at ${preciseTime(n.timestampSec)}`}
                         onClick={() => jumpToNote(n)}
                         className="mt-2 rounded-lg border border-white/10 max-h-24 cursor-pointer object-cover"
                       />
@@ -3312,6 +3486,7 @@ function Review({exitSample}) {
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setActivePromptTab("feedback")}
+                  aria-pressed={activePromptTab === "feedback"}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
                     activePromptTab === "feedback" ? t.accentBtn : t.chip
                   }`}
@@ -3320,6 +3495,7 @@ function Review({exitSample}) {
                 </button>
                 <button
                   onClick={() => setActivePromptTab("rules")}
+                  aria-pressed={activePromptTab === "rules"}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition inline-flex items-center gap-1 ${
                     activePromptTab === "rules" ? t.accentBtn : t.chip
                   }`}
@@ -3385,7 +3561,7 @@ function Review({exitSample}) {
       </main>
 
       {statusToast && (
-        <div role="status" className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl text-xs font-medium bg-[#0F583D] text-[#F2F0EF] border border-[#72DFA5]/40 shadow-lg">
+        <div role="status" className="fixed pointer-events-none bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] break-words px-3.5 py-2 rounded-xl text-xs font-medium bg-[#0F583D] text-[#F2F0EF] border border-[#72DFA5]/40 shadow-lg">
           {statusToast}
         </div>
       )}
@@ -3396,15 +3572,17 @@ function Review({exitSample}) {
           onClick={() => setShortcutsOpen(false)}
         >
           <div
-            className={`max-w-lg w-full rounded-2xl border p-4 ${t.surface}`}
+            role="dialog"
+            aria-labelledby="shortcuts-title"
+            className={`max-w-lg w-full max-h-[90svh] overflow-y-auto rounded-2xl border p-4 ${t.surface}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 mb-3">
-              <h3 className="text-sm font-semibold">Keyboard Shortcuts</h3>
+              <h3 id="shortcuts-title" className="text-sm font-semibold">Keyboard Shortcuts</h3>
               <button
                 onClick={() => setShortcutsOpen(false)}
                 className={`p-1.5 rounded-lg border ${t.chip}`}
-                aria-label="Close shortcuts"
+                aria-label="Close shortcuts" autoFocus
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3424,6 +3602,7 @@ function Review({exitSample}) {
                 ["C / P / B / A / M", "Circle, Freehand, Box, Arrow, or Pin markup"],
                 ["Hold V", "Dictate a voice feedback note"],
                 ["N", "Pause and jump straight to note input"],
+                ["G", "Go to a time in the video"],
                 ["Cmd/Ctrl + Enter", "Add note to queue"],
                 ["?", "Toggle this keyboard shortcuts modal"],
               ].map(([k, desc]) => (

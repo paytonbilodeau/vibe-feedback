@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filterNotes, csvCell, serializeRecovery } from "../app/review.mjs";
+import { filterNotes, csvCell, serializeRecovery, parseReviewTime, compareTarget } from "../app/review.mjs";
 
 test("query terms can cross text, speech, category, time and rules", () => {
-  const note = {text:"Lift title", category:"caption", timestampSec:3, spokenQuote:"Rain", bikeMethod:{invariantRule:"Margins"}};
+  const note = {text:"Lift title", sourceCut:"Fine Cut.mp4", category:"caption", timestampSec:3, spokenQuote:"Rain", bikeMethod:{invariantRule:"Margins"}};
   const notes = [note,{text:"Other", category:"audio", timestampSec:4}];
   assert.deepEqual(filterNotes(notes, "  RAIN   lift margin 3 cap ", "", String), [note]);
   assert.deepEqual(filterNotes(notes, "rain", "audio", String), []);
+  assert.deepEqual(filterNotes(notes, "fine cut.mp4", "", String), [note]);
   assert.equal(filterNotes(notes, " ", "", String), notes);
 });
 
@@ -24,4 +25,22 @@ test("recovery drops only snapshots when space runs out, never mutates exports",
   assert.deepEqual(JSON.parse(compact.json).notes[0], {...payload.notes[0],annotatedPng:null});
   assert.equal(serializeRecovery(payload,1).json,null);
   assert.equal(payload.notes[0].annotatedPng.length,400);
+});
+
+test("exact jumps accept minutes, hours or seconds and reject misleading partial times", () => {
+  for (const stamp of ["5:21.20","00:05:21,2"," 321.2 "]) assert.equal(parseReviewTime(stamp, 322), 321.2);
+  assert.equal(parseReviewTime("120:00", 7200), 7200);
+  assert.equal(parseReviewTime("0", 1), 0);
+  for (const bad of ["0:60","1:00:60","1:60:00","3:0", "33.2s", "-1", "0x10", "1e2", "", "10:00.000001"]) {
+    assert.equal(parseReviewTime(bad, 600), null);
+  }
+  assert.equal(parseReviewTime("1", NaN), null);
+});
+
+test("comparison holds at the shorter cut's end and resumes only on playback", () => {
+  assert.deepEqual(compareTarget(30, 20, true), {time:20, play:false});
+  assert.deepEqual(compareTarget(20, 20, true), {time:20, play:false});
+  assert.deepEqual(compareTarget(16.25, 20, true), {time:16.25, play:true});
+  assert.deepEqual(compareTarget(16.25, 20, false), {time:16.25, play:false});
+  assert.equal(compareTarget(5, NaN, true), null);
 });
