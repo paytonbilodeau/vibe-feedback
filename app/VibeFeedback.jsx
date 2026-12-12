@@ -1319,7 +1319,14 @@ function Review({exitSample}) {
   );
 
   useEffect(() => {
-    if (activeNoteId) document.querySelector('[data-current-note="true"]')?.scrollIntoView({block: "nearest"});
+    if (!activeNoteId) return;
+    const card = document.querySelector('[data-current-note="true"]');
+    const list = card?.parentElement;
+    if (!list) return;
+    const rect = card.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top;
+    else if (rect.bottom > bounds.bottom) list.scrollTop += Math.min(rect.bottom - bounds.bottom, rect.top - bounds.top);
   }, [activeNoteId]);
 
   // Keyboard shortcuts when not typing in an input
@@ -3119,7 +3126,20 @@ function Review({exitSample}) {
             </div>
 
             {notes.length > 0 && <div className="flex gap-2 mb-3">
-              <input type="search" placeholder="Search notes or speech" aria-label="Search notes" value={query} onChange={e => setQuery(e.target.value)}
+              <input type="search" placeholder="Search notes or speech" aria-label="Search notes"
+                title="Enter for next match, Shift + Enter for previous, Escape to clear"
+                value={query} onChange={e => setQuery(e.target.value)}
+                onKeyDown={event => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    stepNote(event.shiftKey ? -1 : 1);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setQuery("");
+                    setCategoryFilter("");
+                  }
+                }}
                 className={`rounded-lg border min-w-0 w-full px-2.5 py-2 text-xs ${t.input}`}/>
               <select aria-label="Filter by category" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}
                 className={`rounded-lg border max-w-[35%] px-1.5 py-1 text-xs ${t.input}`}>
@@ -3129,7 +3149,15 @@ function Review({exitSample}) {
               {[-1,1].map(dir => <button key={dir} disabled={!visibleNotes.length} aria-label={dir < 0 ? "Previous note" : "Next note"} onClick={() => stepNote(dir)}
                 className={`py-1 px-2 text-sm rounded-lg border disabled:opacity-40 ${t.chip}`}>{dir < 0 ? "↑" : "↓"}</button>)}
             </div>}
-            {(query || categoryFilter) && <button onClick={() => {setQuery(""); setCategoryFilter("");}} className={`text-xs text-left mb-2 ${t.mintText}`}>{visibleNotes.length} matches · Clear filters</button>}
+            {(query || categoryFilter) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+                <span role="status" className={t.muted}>
+                  {visibleNotes.length} {visibleNotes.length === 1 ? "match" : "matches"}
+                  {query && visibleNotes.length > 0 && <span className="hidden sm:inline"> · Enter to jump</span>}
+                </span>
+                <button onClick={() => {setQuery(""); setCategoryFilter("");}} className={t.mintText}>Clear filters</button>
+              </div>
+            )}
             {undoVisible && <button onClick={() => {
               const note = undoNoteRef.current;
               if (!note || notes.length >= MAX_IMPORT_NOTES) return;
