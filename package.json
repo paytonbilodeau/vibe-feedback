@@ -1,6 +1,6 @@
 {
   "name": "vibe-feedback",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Vibe Feedback: free browser-local video review app and cross-AI feedback skill. Pause, circle on the frame, compare v1 vs v2, dictate notes, and copy clean briefs for AI or human editors.",
   "license": "MIT",
   "type": "module",

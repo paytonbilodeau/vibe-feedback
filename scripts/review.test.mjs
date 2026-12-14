@@ -44,3 +44,17 @@ test("comparison holds at the shorter cut's end and resumes only on playback", (
   assert.deepEqual(compareTarget(16.25, 20, false), {time:16.25, play:false});
   assert.equal(compareTarget(5, NaN, true), null);
 });
+
+test("recovery skips a full copy only when frame data cannot fit", () => {
+  const payload = {notes:[{text:"one", annotatedPng:"abc"}, {text:'"two"', annotatedPng:"def"}]};
+  const full = JSON.stringify(payload);
+  const compact = JSON.stringify({notes:payload.notes.map(n => ({...n, annotatedPng:null}))});
+  assert.deepEqual(serializeRecovery(payload,full.length),{json:full, partial:false});
+  assert.deepEqual(serializeRecovery(payload,full.length-1),{json:compact, partial:true});
+  assert.deepEqual(serializeRecovery(payload,compact.length-1),{json:null, partial:true});
+  let reads = 0;
+  const large = {notes:[{text:"ok", annotatedPng:"abc".repeat(200),
+    toJSON() { reads++; return {...this, toJSON:undefined}; }}]};
+  assert.deepEqual(serializeRecovery(large,80),{json:'{"notes":[{"text":"ok","annotatedPng":null}]}',partial:true});
+  assert.equal(reads,1);
+});
