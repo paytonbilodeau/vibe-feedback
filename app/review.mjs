@@ -17,8 +17,16 @@ export function filterNotes(notes, query, category, formatTime) {
 }
 
 export function serializeRecovery(payload, limit) {
-  const json = JSON.stringify(payload);
-  if (json.length <= limit) return {json, partial: false};
+  // JSON cannot make a PNG string shorter. Avoid copying frames we must discard.
+  let frameChars = 0;
+  for (const note of payload.notes) {
+    frameChars += note.annotatedPng?.length ?? 0;
+    if (frameChars > limit) break;
+  }
+  if (frameChars <= limit) {
+    const json = JSON.stringify(payload);
+    if (json.length <= limit) return {json, partial: false};
+  }
   const notes = payload.notes.map(note => ({...note, annotatedPng: null}));
   const compact = JSON.stringify({...payload, notes});
   return {json: compact.length <= limit ? compact : null, partial: true};
