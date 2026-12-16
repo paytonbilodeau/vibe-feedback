@@ -3635,7 +3635,7 @@ function Review({exitSample, remember, setRemember}) {
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>{promptTab === "rules" ? "Copy rules" : openNotes.length ? `Copy ${openNotes.length} ${openNotes.length === 1 ? "note" : "notes"}` : "All resolved"}</span>
+                    <span>{promptTab === "rules" ? "Copy rules" : openNotes.length ? `Copy notes (${openNotes.length})` : "All resolved"}</span>
                   </>
                 )}
               </button>
