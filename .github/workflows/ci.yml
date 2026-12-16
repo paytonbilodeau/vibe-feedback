@@ -31,7 +31,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Test recovery, search and exports
-        run: node --test scripts/review.test.mjs
+        run: npm run test:unit
 
       - name: Rebuild zero-CDN offline HTML bundle
         run: npm run build

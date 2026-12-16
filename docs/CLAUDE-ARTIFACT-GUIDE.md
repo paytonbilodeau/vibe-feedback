@@ -6,7 +6,17 @@
 - **Reproducible 1-Command Build:** `npm install && npm run build` (runs [`scripts/build_bundle.mjs`](../scripts/build_bundle.mjs))
 - **Claude Artifact Permissions to Declare:** `downloads` and `dictation`
 
-Inside Claude Desktop and Claude Web, `VibeFeedback.jsx` automatically uses `window.claude.use("downloads")` for saving annotated frame PNGs and JSON sessions (respecting cancelled dialogs cleanly when `declined` or `rate_limited`) and `window.claude.use("dictation")` for `Hold V` voice feedback. Outside Claude (in any browser via `app/index.html`), it falls back automatically to standard browser downloads and `SpeechRecognition`.
+Inside Claude Desktop and Claude Web, `VibeFeedback.jsx` uses `window.claude.use("downloads")` to save marked frames, notes, zips and markers (respecting cancelled dialogs when `declined` or `rate_limited`) and `window.claude.use("dictation")` for `Hold V` voice notes. Outside Claude (in any browser via `app/index.html`), it falls back to standard browser downloads and `SpeechRecognition`.
+
+## What works on the Claude page
+
+The page shows a short banner inside Claude: review, draw on frames, copy notes and export files all work there, and the video and notes stay in the browser. Reading notes into edits needs the repo (the skill or Vibe Edit). The banner ends with a **Want more?** setup prompt the visitor can paste into their own AI.
+
+Signed-out visitors may see Claude's own notice that others can see what they submit. That notice is generic to shared artifacts. Vibe Feedback sends no video or note to a server and keeps no shared storage. Signed-out viewers may also have downloads and voice blocked by the host; the page says so in a message and offers to copy text instead.
+
+## Make your own copy
+
+An AI with the skill installed can do this for you ("Make this a page in Claude"): it runs `npm run build` and publishes `app/index.html` as your own artifact when your AI supports artifacts, or opens the local file when it does not.
 
 ---
 

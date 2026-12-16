@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import zipfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -47,6 +48,17 @@ def exercise(page):
     label("Save notes and marked frames in this browser").uncheck()
     button("Try sample").click()
     expect(page.locator('img[alt^="Annotated"]')).to_have_count(2)
+    # The sample waveform decodes from the embedded bytes, with no fetch of a data: URL.
+    page.wait_for_function("document.querySelectorAll('div[aria-hidden=true] > span.flex-1').length >= 100")
+    button("Human Editor").click()
+    page.get_by_text("Preview all open notes").click()
+    human = page.locator("pre").inner_text()
+    assert "#" not in human and "**" not in human and "(0." not in human, human
+    assert "1. 00:01.2 (Motion Graphic)" in human and "note-1-00-01-2.jpg" in human, human
+    expect(button("Learning Pass")).to_have_count(0)
+    expect(button("Save a rule")).to_have_count(0)
+    button("AI Editor").click()
+    expect(button("Learning Pass")).to_be_visible()
     for width in (320, 390, 768, 1024, 1280):
         page.set_viewport_size({"width": width, "height": 720})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -76,10 +88,15 @@ def exercise(page):
     label("Jump to time").fill("00:02.5")
     label("Jump to time").press("Enter")
     settle()
+    button("Range").click()
     button("In").click()
     button("Next frame").click()
     settle()
     button("Out").click()
+    button("Pin").click()
+    expect(page.get_by_text("Pin · Esc to stop")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(button("Pin")).to_have_attribute("aria-pressed", "false")
     button("Pin").click()
     page.locator("canvas").click()
     frozen = page.locator("video").evaluate("v => v.currentTime")
@@ -110,14 +127,25 @@ def exercise(page):
     label("Search notes").press("Enter")
     expect(button("v2")).to_have_attribute("aria-pressed", "true")
 
-    rows = list(csv.DictReader(io.StringIO(download("Open markers (.csv)").decode())))
+    rows = list(csv.DictReader(io.StringIO(download("Markers (.csv)").decode())))
     assert rows[0]["Note"] == "'=Move title" and rows[1]["Source cut"] == "second.mp4"
-    assert b"01:00:02:15 01:00:02:16" in download("Open markers (.edl)")
-    data = download("All notes + frames (.json)")
-    notes = json.loads(data)["notes"]
-    assert len(notes) == 2 and notes[0]["annotatedPng"].startswith("data:image/png;base64,")
-    assert abs(notes[0]["endTimestampSec"] - notes[0]["timestampSec"] - 1 / 30) < 0.00001
+    assert b"01:00:02:15 01:00:02:16" in download("Markers (.edl)")
+    data = download("Notes with frames (.json)")
+    doc = json.loads(data)
+    notes = doc["notes"]
+    assert doc["format"] == "vibe-note" and doc["version"] == 1 and doc["media"]["name"] == "field-notes.mp4"
+    assert len(notes) == 2 and notes[0]["frameImage"].startswith("data:image/jpeg;base64,")
+    assert len(notes[0]["frameImage"]) < 400_000
+    assert abs(notes[0]["endSec"] - notes[0]["atSec"] - 1 / 30) < 0.00001
+    assert abs(notes[0]["markedAtSec"] - notes[0]["endSec"]) < 0.00001
     assert notes[1]["sourceCut"] == "second.mp4"
+    plain = json.loads(download("Notes for AI (.json)"))
+    assert "frameImage" not in plain["notes"][0] and plain["notes"][0]["marks"][0]["kind"] == "point"
+    archive = zipfile.ZipFile(io.BytesIO(download("All frames (.zip)")))
+    assert archive.testzip() is None
+    names = archive.namelist()
+    assert names[0] == "field-notes.vibe-note.json" and names[1].startswith("frames/note-1-") and names[1].endswith(".jpg")
+    assert json.loads(archive.read(names[0]))["notes"][0]["frameImage"] == names[1]
     label("Replace video").set_input_files({
         "name": "broken.mp4", "mimeType": "video/mp4", "buffer": b"invalid"
     })
@@ -134,8 +162,10 @@ def exercise(page):
     button("Replace saved review").click()
     expect(button("Replace saved review")).to_have_count(0)
     restored = recovery()["notes"]
-    for key in ("marks", "annotatedPng", "timestampSec", "endTimestampSec"):
-        assert restored[0][key] == notes[0][key]
+    for key, shared in (("annotatedPng", "frameImage"), ("timestampSec", "atSec"),
+                        ("endTimestampSec", "endSec"), ("markedAtSec", "markedAtSec")):
+        assert restored[0][key] == notes[0][shared], key
+    assert [m["points"] for m in restored[0]["marks"]] == [m["points"] for m in notes[0]["marks"]]
     button("Clear saved review").click()
     button("Cancel").click()
     assert recovery()["notes"][0]["text"] == notes[0]["text"]
@@ -143,7 +173,7 @@ def exercise(page):
     button("Clear browser copy").click()
     expect(button("Enable recovery")).to_be_visible()
     assert recovery() is None
-    assert len(json.loads(download("All notes + frames (.json)"))["notes"]) == 2
+    assert len(json.loads(download("Notes with frames (.json)"))["notes"]) == 2
     button("Enable recovery").click()
     expect(button("Clear saved review")).to_be_visible()
     assert recovery()["notes"][0]["text"] == notes[0]["text"]

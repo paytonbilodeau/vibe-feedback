@@ -6,6 +6,8 @@ Checks:
 - Zero-dark-flash lazy theme initialization and root background tracking
 - Light-mode white swatch border and mark count contrast tokens
 - Core v1.2 features (3-mode compare, safe guides, I/O range, quick chips, hover pins, JSON I/O, shortcuts)
+- Sample waveform without fetch on a data: URL, JPEG frames, vibe-note exports, checklist and Want more? prompt
+- Skill sections (checklist, vibe-note reading, page build), README "Page or repo?" and install-skill script
 - Strictly 2-way AI Editor | Human Editor toggle
 - Zero external CDN tags, adaptive dark/light SVG favicon, clean Vibe Feedback branding
 - Zero competitor brand names and zero em dashes across app, skill, README, and docs
@@ -26,6 +28,7 @@ DOCS = [
     ROOT / "skills" / "vibe-feedback" / "references" / "review-principles.md",
     ROOT / "skills" / "vibe-feedback" / "references" / "learning-pass.md",
     ROOT / "docs" / "CLAUDE-ARTIFACT-GUIDE.md",
+    ROOT / "docs" / "vibe-note-format.md",
     ROOT / "README.md",
     ROOT / "CONTRIBUTING.md",
 ]
@@ -128,6 +131,22 @@ def main() -> int:
             "\u2014" not in jsx,
             "Em dash found in app/VibeFeedback.jsx",
         ),
+        (
+            "fetch(fieldNotes" not in jsx and "dataUrlToBytes(fieldNotes)" in jsx,
+            "Sample waveform must decode the embedded bytes; hosts can block fetch on data: URLs",
+        ),
+        (
+            'toDataURL("image/png")' not in jsx and '"image/jpeg"' in jsx,
+            "Marked frames and the contact sheet must save as JPEG to keep recovery and exports small",
+        ),
+        (
+            all(label in jsx for label in ["Notes for AI (.json)", "All frames (.zip)", "Contact sheet (.jpg)"]),
+            "Export menu must offer Notes for AI (.json), All frames (.zip) and Contact sheet (.jpg)",
+        ),
+        (
+            "fromVibeNote" in jsx and "toVibeNote" in jsx and "REVIEW_CHECKLIST" in jsx and "WANT_MORE_PROMPT" in jsx,
+            "Missing vibe-note import/export, review checklist or Want more? prompt",
+        ),
     ]
     for ok, msg in jsx_checks:
         if not ok:
@@ -209,6 +228,16 @@ def main() -> int:
         ]:
             if req not in skill_text:
                 errors.append(f"skills/vibe-feedback/SKILL.md: missing expected guidance '{req}'")
+        for req in ["What to check in a cut", "vibe-note", "Make this a page in Claude", "checkout.txt"]:
+            if req not in skill_text:
+                errors.append(f"skills/vibe-feedback/SKILL.md: missing section or term '{req}'")
+
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    for req in ["## Page or repo?", "npm run install-skill", "Notes for AI (.json)"]:
+        if req not in readme_text:
+            errors.append(f"README.md: missing '{req}'")
+    if not (ROOT / "scripts" / "install_skill.mjs").exists():
+        errors.append("Missing scripts/install_skill.mjs")
 
     brand_dir = ROOT / "assets" / "brand"
     for req_brand in [
