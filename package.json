@@ -1,14 +1,16 @@
 {
   "name": "vibe-feedback",
   "version": "1.1.0",
-  "description": "Vibe Feedback: free browser-local video review app and cross-AI feedback skill. Pause, circle on the frame, compare v1 vs v2, dictate notes, and copy clean briefs for AI or human editors.",
+  "description": "Vibe Feedback: free browser-local video review app and cross-AI feedback skill. Pause, circle on the frame, compare v1 and v2, dictate notes, and hand a human or AI editor clean notes.",
   "license": "MIT",
   "type": "module",
   "private": true,
   "scripts": {
     "build": "node scripts/build_bundle.mjs",
+    "install-skill": "node scripts/install_skill.mjs",
     "verify": "python3 scripts/privacy_guard.py && python3 scripts/verify_feedback_artifact.py",
-    "test": "node --test scripts/review.test.mjs && npm run build && npm run verify"
+    "test:unit": "node --test scripts/review.test.mjs scripts/install_skill.test.mjs",
+    "test": "npm run test:unit && npm run build && npm run verify"
   },
   "engines": {
     "node": ">=20.0.0"
