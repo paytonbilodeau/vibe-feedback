@@ -122,8 +122,15 @@ test("vibe-note export follows the shared format and reads back", () => {
   }
   assert.equal(doc.notes[1].frameImage, "frames/note-2-00-04-5.jpg");
   assert.equal(doc.notes[1].endSec, 4.5);
-  assert.equal(doc.notes[1].frame, 60);
+  // The frame is the one on screen when the marks were drawn (4.5 s at 30 fps), counted down, not rounded.
+  assert.equal(doc.notes[1].frame, 135);
   assert.equal(doc.notes[2].sourceCut, "v2.mp4");
+  assert.equal(toVibeNote({notes: [{id: "p", timestampSec: 1.23, category: "cut", text: "x", marks: []}], fps: 30}).notes[0].frame, 36);
+  const compared = toVibeNote({notes, videoName: "v1.mp4", fps: 30,
+    compare: {name: "v2.mp4", label: "v2", duration: 8, width: 1080, height: 1920}});
+  assert.deepEqual(compared.compare, {kind: "video", name: "v2.mp4", label: "v2", durationSec: 8, width: 1080, height: 1920});
+  for (const key of Object.keys(compared.compare)) assert.ok(key in schema.$defs.media.properties, key);
+  for (const key of ["sourceCut", "markedAtSec", "rule"]) assert.ok(key in schema.$defs.note.properties, key);
   assert.equal(doc.notes[0].resolved, true);
 
   const inline = toVibeNote({notes, videoName: "v1.mp4", fps: 30, frames: "inline"});

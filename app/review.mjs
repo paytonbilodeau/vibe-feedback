@@ -263,7 +263,7 @@ const round6 = n => Number(Number(n).toFixed(6));
  * Build the shared vibe-note document (docs/vibe-note-format.md).
  * frames: "none" leaves images out, "inline" embeds data URLs, "files" points at frames/<name>.
  */
-export function toVibeNote({notes, videoName, label, duration, width, height, fps, goal, exportedAt, frames = "none"}) {
+export function toVibeNote({notes, videoName, label, duration, width, height, fps, goal, exportedAt, frames = "none", compare = null}) {
   const rate = normalizeTimelineFps(fps);
   const numbers = noteNumbers(notes);
   const media = {kind: "video", name: videoName || "untitled-video"};
@@ -277,11 +277,19 @@ export function toVibeNote({notes, videoName, label, duration, width, height, fp
     source: {app: "Vibe Feedback", appVersion: APP_VERSION, exportedAt: exportedAt || new Date().toISOString()},
     media,
   };
+  if (compare && compare.name) {
+    const second = {kind: "video", name: compare.name};
+    if (compare.label) second.label = compare.label;
+    if (compare.duration > 0) second.durationSec = round6(compare.duration);
+    if (compare.width > 0 && compare.height > 0) Object.assign(second, {width: Math.round(compare.width), height: Math.round(compare.height)});
+    doc.compare = second;
+  }
   if (goal && goal.trim()) doc.goal = goal.trim();
   doc.notes = notes.map(n => {
     const out = {id: String(n.id), atSec: round6(n.timestampSec)};
     if (n.endTimestampSec) out.endSec = round6(n.endTimestampSec);
-    out.frame = Math.round(n.timestampSec * rate);
+    // The frame on screen when the note was marked: playback shows frame floor(t * fps).
+    out.frame = Math.floor((Number.isFinite(n.markedAtSec) ? n.markedAtSec : n.timestampSec) * rate + 1e-4);
     out.category = n.category;
     out.text = n.text;
     if (n.spokenQuote) out.quote = n.spokenQuote;

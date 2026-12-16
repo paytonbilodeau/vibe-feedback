@@ -641,6 +641,22 @@ function drawMarkOnContext(ctx, mark, width, height) {
   ctx.restore();
 }
 
+// Redraw an image data URL as a PNG blob (the clipboard accepts PNG only).
+function toPngBlob(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext("2d").drawImage(img, 0, 0);
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG conversion failed"))), "image/png");
+    };
+    img.onerror = () => reject(new Error("Frame could not be read"));
+    img.src = dataUrl;
+  });
+}
+
 // Claude artifact downloads capability. Resolves to null outside Claude (or when
 // the viewer cannot save), in which case a standard anchor download is used.
 let claudeDownloadsPromise = null;
@@ -771,6 +787,7 @@ function Review({exitSample, remember, setRemember}) {
   const [flipToV2, setFlipToV2] = useState(false);
   const [compareRatio, setCompareRatio] = useState(null);
   const [compareDuration, setCompareDuration] = useState(0);
+  const [compareSize, setCompareSize] = useState(null);
   const currentView = compareView === "single" ? (flipToV2 ? "v2" : "v1") : compareView;
   const sourceCut = currentView === "v2" && compareUrl ? compareName : videoName;
   const [wipePct, setWipePct] = useState(50);
@@ -1104,7 +1121,7 @@ function Review({exitSample, remember, setRemember}) {
       window.localStorage.setItem(SESSION_STORAGE_KEY, json);
       savedHere.current = displayedRecovery.current = json;
       setSavedSessionCount(notes.length);
-      setSaveHint(partial ? "Recovery excludes frames. Export All notes + frames to keep them." : "Saved in this browser");
+      setSaveHint(partial ? "Recovery excludes frames. Export Notes with frames (.json) to keep them." : "Saved in this browser");
     } catch {
       setSaveHint("Not saved. Export JSON before leaving.");
     }
@@ -1574,6 +1591,7 @@ function Review({exitSample, remember, setRemember}) {
     setCompareName("");
     setCompareRatio(null);
     setCompareDuration(0);
+    setCompareSize(null);
     setFlipToV2(false);
     setCompareView("single");
     setIsDraggingWipe(false);
@@ -1710,9 +1728,12 @@ function Review({exitSample, remember, setRemember}) {
         [...prev, ...normalized].sort((a, b) => a.timestampSec - b.timestampSec)
       );
       const count = `${normalized.length} ${normalized.length === 1 ? "note" : "notes"}`;
-      flashToast(videoUrl && fileName && fileName !== videoName
+      const framesOnDisk = Boolean(shared) && Array.isArray(parsed?.notes)
+        && parsed.notes.some((n) => typeof n?.frameImage === "string" && !n.frameImage.startsWith("data:"));
+      const framesNote = framesOnDisk ? " Marks are back. Frame pictures saved as separate files stay in their folder." : "";
+      flashToast((videoUrl && fileName && fileName !== videoName
         ? `Imported ${count}. They were written for ${fileName.slice(0, 80)}, not the open video.`
-        : `Imported ${count}`);
+        : `Imported ${count}.`) + framesNote);
     } catch {
       flashToast("Could not parse JSON file.");
     }
@@ -2120,9 +2141,10 @@ function Review({exitSample, remember, setRemember}) {
     if (outcome === "declined" || outcome === "rate_limited") return;
     // This viewer blocks downloads. Copy the image when the clipboard takes it, otherwise show it to copy by hand.
     try {
-      if (mime === "image/png" && navigator.clipboard && window.ClipboardItem) {
-        const blob = new Blob([bytes], { type: mime });
-        await navigator.clipboard.write([new window.ClipboardItem({ [mime]: blob })]);
+      if (navigator.clipboard && window.ClipboardItem) {
+        // Browsers only take PNG on the clipboard, so convert JPEG and WebP frames first.
+        const blob = mime === "image/png" ? new Blob([bytes], { type: mime }) : await toPngBlob(dataUrl);
+        await navigator.clipboard.write([new window.ClipboardItem({ "image/png": blob })]);
         flashToast("This page cannot save files. The frame is copied, so paste it next to your notes.");
         return;
       }
@@ -2150,6 +2172,9 @@ function Review({exitSample, remember, setRemember}) {
       fps: timelineFps,
       goal: projectGoal,
       frames,
+      compare: compareUrl && compareName
+        ? {name: compareName, label: "v2", duration: compareDuration, width: compareSize?.width, height: compareSize?.height}
+        : null,
     });
 
   // Notes for AI: the shared vibe-note format. With frames, each marked frame rides inside the file.
@@ -2680,6 +2705,7 @@ function Review({exitSample, remember, setRemember}) {
                         onLoadedMetadata={e => {
                           const v = e.currentTarget;
                           if (v.videoHeight) setCompareRatio(v.videoWidth / v.videoHeight);
+                          if (v.videoWidth && v.videoHeight) setCompareSize({width: v.videoWidth, height: v.videoHeight});
                           setCompareDuration(Number.isFinite(v.duration) ? v.duration : 0);
                         }}
                         onError={() => {
