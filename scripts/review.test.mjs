@@ -63,7 +63,7 @@ import {
   buildBrief, toVibeNote, fromVibeNote, noteNumbers, frameFileName, contactSheetLayout,
   buildZip, crc32, formatSmpte, normalizeTimelineFps, describeMarkPlain, categoryLabel,
   REVIEW_CHECKLIST, CATEGORIES, dataUrlToBytes, safeFileStem, parseNonNegativeNumber,
-  frameAtTime, adjustRangeEdge, parseSrtOrTranscript,
+  frameAtTime, adjustRangeEdge, parseSrtOrTranscript, canLoopRange, shouldWrapLoop,
 } from "../app/review.mjs";
 import fs from "node:fs";
 
@@ -217,6 +217,17 @@ test("waveform range edge adjustment clamps bounds and keeps at least one frame 
   assert.deepEqual(adjustRangeEdge("end", 20, 2, 5, 10, 1 / 30), {start: 2, end: 10});
   assert.equal(frameAtTime(1.2, 30), 36);
   assert.equal(frameAtTime(4.5, 24), 108);
+});
+
+test("1-frame ranges can loop at 30 and 60 fps", () => {
+  assert.equal(canLoopRange(2.5, 2.5 + 1 / 30, 30), true);
+  assert.equal(canLoopRange(2.5, 2.5 + 1 / 60, 60), true);
+  assert.equal(canLoopRange(2.5, 2.5, 30), false);
+  assert.equal(canLoopRange(null, 2.5, 30), false);
+  assert.equal(shouldWrapLoop(2.533333, 2.5, 2.533333, 30), true);
+  assert.equal(shouldWrapLoop(2.51, 2.5, 2.533333, 30), false);
+  assert.equal(shouldWrapLoop(4.99, 2, 5, 30), true);
+  assert.equal(shouldWrapLoop(4.97, 2, 5, 30), false);
 });
 
 test("strict timestamp parsing rejects coerced empties and parses HH:MM:SS plain transcripts", () => {

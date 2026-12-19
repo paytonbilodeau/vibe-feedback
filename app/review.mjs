@@ -61,6 +61,18 @@ export function frameAtTime(sec, fps = 30) {
   return Math.floor(safe * rate + 1e-4);
 }
 
+export function canLoopRange(startSec, endSec, fps = 30) {
+  const rate = normalizeTimelineFps(fps);
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec)) return false;
+  return endSec - startSec + 1e-6 >= 1 / rate;
+}
+
+export function shouldWrapLoop(currentSec, startSec, endSec, fps = 30) {
+  if (!canLoopRange(startSec, endSec, fps) || !Number.isFinite(currentSec)) return false;
+  const lead = Math.min(0.02, 0.5 / normalizeTimelineFps(fps));
+  return currentSec >= endSec - lead;
+}
+
 export function adjustRangeEdge(edge, targetSec, startSec, endSec, duration, minGap = 1 / 30) {
   if (
     !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(targetSec) ||
