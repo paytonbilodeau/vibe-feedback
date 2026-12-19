@@ -36,8 +36,10 @@ def exercise(page):
             .every(v => v.readyState >= 2 && !v.seeking)""")
 
     errors = []
+    console_errors = []
     attempted = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
     page.on("request", lambda r: attempted.append(r.url) if r.url.startswith("http") else None)
     page.add_init_script("""window.micStarts = 0;
         window.SpeechRecognition = class {
@@ -93,6 +95,27 @@ def exercise(page):
     button("Next frame").click()
     settle()
     button("Out").click()
+    # Frame readout tracks the timeline frame rate and waveform range handles adjust edges live
+    expect(page.get_by_test_id("frame-readout")).to_have_text("f76")
+    out_handle = page.get_by_role("slider", name="Range out")
+    expect(out_handle).to_be_visible()
+    out_handle.press("ArrowRight")
+    settle()
+    expect(page.get_by_test_id("frame-readout")).to_have_text("f77")
+    out_handle.press("ArrowLeft")
+    settle()
+    expect(page.get_by_test_id("frame-readout")).to_have_text("f76")
+    # Safe-zone guides cycle cleanly (9:16 -> 16:9 -> off) and light/dark theme switches cleanly
+    button("Safe-zone guides: off").click()
+    expect(button("Safe-zone guides: 9:16")).to_be_visible()
+    button("Safe-zone guides: 9:16").click()
+    expect(button("Safe-zone guides: 16:9")).to_be_visible()
+    button("Safe-zone guides: 16:9").click()
+    expect(button("Safe-zone guides: off")).to_be_visible()
+    button("Toggle light and dark theme").click()
+    assert page.evaluate("document.documentElement.style.backgroundColor") == "rgb(242, 240, 239)"
+    button("Toggle light and dark theme").click()
+    assert page.evaluate("document.documentElement.style.backgroundColor") == "rgb(0, 0, 0)"
     button("Pin").click()
     expect(page.get_by_text("Pin · Esc to stop")).to_be_visible()
     page.keyboard.press("Escape")
@@ -189,12 +212,32 @@ def exercise(page):
     assert recovery() is None
     page.reload()
     label("Save notes and marked frames in this browser").uncheck()
+    # Traversal media names in imported JSON stay safe inside exported zip archives
+    traversal = json.loads(data)
+    traversal["media"]["name"] = "../../evil/cut.mp4"
     page.locator('input[accept*="json"]').set_input_files({
-        "name": "review.json", "mimeType": "application/json", "buffer": data
+        "name": "review.json", "mimeType": "application/json", "buffer": json.dumps(traversal).encode()
     })
     expect(button("Enable recovery")).to_be_visible()
     assert recovery() is None
-    assert not attempted and not errors, (attempted, errors)
+    safe_zip = zipfile.ZipFile(io.BytesIO(download("All frames (.zip)")))
+    assert safe_zip.testzip() is None
+    assert safe_zip.namelist()[0] == "cut.vibe-note.json"
+    assert all(".." not in name and not name.startswith("/") for name in safe_zip.namelist())
+    # Resolved notes stay out of both AI and Human briefs; last-note delete and undo work cleanly
+    page.locator('button[title="Mark as resolved"]').first.click()
+    page.get_by_text("Preview all open notes").click()
+    ai_open = page.locator("pre").inner_text()
+    assert "Second cut" in ai_open and "=Move title" not in ai_open, ai_open
+    button("Human Editor").click()
+    human_open = page.locator("pre").inner_text()
+    assert "Second cut" in human_open and "=Move title" not in human_open, human_open
+    button("AI Editor").click()
+    page.locator('button[title="Delete note"]').last.click()
+    page.locator('button[title="Delete note"]').first.click()
+    button("Undo deletion").click()
+    expect(page.get_by_text("=Move title")).to_be_visible()
+    assert not attempted and not errors and not console_errors, (attempted, errors, console_errors)
 
 
 if __name__ == "__main__":

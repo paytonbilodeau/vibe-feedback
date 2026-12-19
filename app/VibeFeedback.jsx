@@ -3,7 +3,8 @@ import {
   csvCell, filterNotes, serializeRecovery, parseReviewTime, compareTarget, CATEGORIES, categoryLabel,
   REVIEW_CHECKLIST, TIMELINE_FPS_OPTIONS, normalizeTimelineFps, formatTime, preciseTime, formatSmpte,
   noteNumbers, frameFileName, imageExtension, buildBrief, toVibeNote, fromVibeNote, contactSheetLayout,
-  buildZip, dataUrlToBytes,
+  buildZip, dataUrlToBytes, safeFileStem, parseNonNegativeNumber, frameAtTime, adjustRangeEdge,
+  parseSrtOrTranscript,
 } from "./review.mjs";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
@@ -83,8 +84,6 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 const MARK_COLORS = ["#72DFA5", "#FF4D4D", "#FBBF24", "#FFFFFF"];
 
-const MAX_TRANSCRIPT_CHARS = 500000;
-const MAX_TRANSCRIPT_ENTRIES = 5000;
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 const MAX_IMPORT_NOTES = 500;
 const MAX_IMPORT_PNG_CHARS = 6 * 1024 * 1024;
@@ -117,67 +116,6 @@ Tell me each step in plain words and stop if something needs my approval.`;
 // Marked frames save as JPEG: small enough for browser recovery and exports, and every editor and AI can open it.
 function encodeFrame(canvas) {
   return canvas.toDataURL("image/jpeg", FRAME_QUALITY);
-}
-
-function parseSrtOrTranscript(raw) {
-  const bounded = typeof raw === "string" ? raw.slice(0, MAX_TRANSCRIPT_CHARS) : "";
-  const text = bounded.trim();
-  if (!text) return [];
-  const entries = [];
-  const blocks = text.split(/\r?\n\r?\n+/);
-  // Supports both SRT (HH:MM:SS,mmm) and WebVTT (HH:MM:SS.mmm or MM:SS.mmm)
-  const tsRegex =
-    /(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})/;
-  for (const block of blocks) {
-    if (entries.length >= MAX_TRANSCRIPT_ENTRIES) break;
-    const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (!lines.length || /^WEBVTT\b/i.test(lines[0]) || /^NOTE\b/i.test(lines[0])) continue;
-    const tsLineIdx = lines.findIndex((l) => tsRegex.test(l));
-    if (tsLineIdx !== -1) {
-      const m = lines[tsLineIdx].match(tsRegex);
-      if (m) {
-        const start =
-          Number(m[1] || 0) * 3600 +
-          Number(m[2]) * 60 +
-          Number(m[3]) +
-          Number(m[4].padEnd(3, "0")) / 1000;
-        const end =
-          Number(m[5] || 0) * 3600 +
-          Number(m[6]) * 60 +
-          Number(m[7]) +
-          Number(m[8].padEnd(3, "0")) / 1000;
-        const spoken = lines
-          .slice(tsLineIdx + 1)
-          .join(" ")
-          .replace(/<[^>]+>/g, "")
-          .trim()
-          .slice(0, 500);
-        if (spoken && Number.isFinite(start) && Number.isFinite(end)) {
-          entries.push({ start, end: Math.max(start, end), text: spoken });
-        }
-      }
-    }
-  }
-  if (entries.length > 0) return entries;
-
-  // Fallback for [MM:SS] or MM:SS.dd timestamped lines
-  const lineRegex = /^\[?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]?\s*[-:]?\s*(.+)$/;
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  for (let i = 0; i < lines.length && entries.length < MAX_TRANSCRIPT_ENTRIES; i++) {
-    const m = lines[i].match(lineRegex);
-    if (m) {
-      const frac = m[3] ? Number(`0.${m[3]}`) : 0;
-      const start = Number(m[1]) * 60 + Number(m[2]) + frac;
-      const spoken = m[4].trim().slice(0, 500);
-      if (spoken && Number.isFinite(start)) {
-        entries.push({ start, end: start + 4, text: spoken });
-      }
-    }
-  }
-  for (let i = 0; i < entries.length - 1; i++) {
-    entries[i].end = Math.max(entries[i].start + 0.5, entries[i + 1].start);
-  }
-  return entries;
 }
 
 function sanitizeImportedMarks(rawMarks) {
@@ -213,15 +151,16 @@ function sanitizeImportedMarks(rawMarks) {
 
 function sanitizeImportedNote(raw, idx, usedIds) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  if (!Number.isFinite(raw.timestampSec) || raw.timestampSec < 0) return null;
+  const rawTs = parseNonNegativeNumber(raw.timestampSec);
+  if (rawTs === null) return null;
   if (!(typeof raw.text === "string" && raw.text.trim()) && !sanitizeImportedMarks(raw.marks).length) return null;
-  const rawTs = Number(raw.timestampSec);
-  const timestampSec = Number.isFinite(rawTs) && rawTs >= 0 ? Number(rawTs.toFixed(6)) : 0;
-  const rawEnd = raw.endTimestampSec != null ? Number(raw.endTimestampSec) : null;
+  const timestampSec = Number(rawTs.toFixed(6));
+  const rawEnd = parseNonNegativeNumber(raw.endTimestampSec);
   const endTimestampSec =
-    rawEnd !== null && Number.isFinite(rawEnd) && rawEnd > timestampSec
+    rawEnd !== null && rawEnd > timestampSec
       ? Number(rawEnd.toFixed(6))
       : null;
+  const rawMarked = parseNonNegativeNumber(raw.markedAtSec);
 
   let id =
     typeof raw.id === "string" && raw.id.trim()
@@ -273,8 +212,7 @@ function sanitizeImportedNote(raw, idx, usedIds) {
     id,
     timestampSec,
     endTimestampSec,
-    ...(Number.isFinite(Number(raw.markedAtSec)) && raw.markedAtSec !== null && Number(raw.markedAtSec) >= 0
-      ? {markedAtSec: Number(Number(raw.markedAtSec).toFixed(6))} : {}),
+    ...(rawMarked !== null ? { markedAtSec: Number(rawMarked.toFixed(6)) } : {}),
     spokenQuote,
     category,
     text,
@@ -816,6 +754,8 @@ function Review({exitSample, remember, setRemember}) {
   const [noteCategory, setNoteCategory] = useState("other");
   const [rangeStartSec, setRangeStartSec] = useState(null);
   const [rangeEndSec, setRangeEndSec] = useState(null);
+  const [draggingRangeEdge, setDraggingRangeEdge] = useState(null);
+  const scrubberRef = useRef(null);
   const [bikeOpen, setBikeOpen] = useState(false);
   const [bikeFailed, setBikeFailed] = useState("");
   const [bikeWhy, setBikeWhy] = useState("");
@@ -1718,8 +1658,9 @@ function Review({exitSample, remember, setRemember}) {
       const fileName = shared ? shared.videoName : typeof parsed?.video?.name === "string" ? parsed.video.name : "";
       const fileGoal = shared ? shared.goal : typeof parsed?.video?.goal === "string" ? parsed.video.goal : "";
       const fileFps = shared ? shared.fps : parsed?.timelineFps;
+      const cleanName = fileName.replace(/[\r\n\u0000-\u001f]+/g, " ").trim().slice(0, 255);
       if (!notes.length) {
-        if (!videoUrl && fileName) setVideoName(fileName.slice(0, 255));
+        if (!videoUrl && cleanName) setVideoName(cleanName);
         if (fileGoal && !projectGoal) setProjectGoal(fileGoal.trim().slice(0, 300));
         if (Math.abs(normalizeTimelineFps(fileFps) - Number(fileFps)) < 0.01) setTimelineFps(normalizeTimelineFps(fileFps));
       }
@@ -1731,8 +1672,8 @@ function Review({exitSample, remember, setRemember}) {
       const framesOnDisk = Boolean(shared) && Array.isArray(parsed?.notes)
         && parsed.notes.some((n) => typeof n?.frameImage === "string" && !n.frameImage.startsWith("data:"));
       const framesNote = framesOnDisk ? " Marks are back. Frame pictures saved as separate files stay in their folder." : "";
-      flashToast((videoUrl && fileName && fileName !== videoName
-        ? `Imported ${count}. They were written for ${fileName.slice(0, 80)}, not the open video.`
+      flashToast((videoUrl && cleanName && cleanName !== videoName
+        ? `Imported ${count}. They were written for ${cleanName.slice(0, 80)}, not the open video.`
         : `Imported ${count}.`) + framesNote);
     } catch {
       flashToast("Could not parse JSON file.");
@@ -1745,6 +1686,31 @@ function Review({exitSample, remember, setRemember}) {
     const rect = el.getBoundingClientRect();
     const pct = Math.max(2, Math.min(98, ((clientX - rect.left) / Math.max(1, rect.width)) * 100));
     setWipePct(pct);
+  };
+
+  const applyRangeEdge = (edge, targetSec) => {
+    if (!duration || rangeStartSec === null || rangeEndSec === null) return;
+    const next = adjustRangeEdge(edge, targetSec, rangeStartSec, rangeEndSec, duration, 1 / timelineFps);
+    rangeFromNoteRef.current = false;
+    setRangeStartSec(next.start);
+    setRangeEndSec(next.end);
+    setStatusToast((curr) => (curr && !curr.action ? null : curr));
+    const edgeTime = edge === "start" ? next.start : next.end;
+    if (!draftMarks.length) {
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+        syncCompare(edgeTime, false);
+      }
+      seekTo(edgeTime);
+    }
+  };
+
+  const updateRangeEdgeFromPointer = (edge, clientX) => {
+    const el = scrubberRef.current;
+    if (!el || !duration) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    applyRangeEdge(edge, ratio * duration);
   };
 
   // A deterministic, offline cut. No recording permission or startup render.
@@ -1928,7 +1894,7 @@ function Review({exitSample, remember, setRemember}) {
     // Marks belong to the frame they were drawn on, which can differ from the range start.
     const drawnAt = Number(playhead.toFixed(6));
     const entry = {
-      id: `note-${Date.now()}`,
+      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestampSec: startTs,
       ...(png && Math.abs(drawnAt - startTs) > 0.0005 ? {markedAtSec: drawnAt} : {}),
       sourceCut,
@@ -2126,7 +2092,7 @@ function Review({exitSample, remember, setRemember}) {
   }, []);
 
   const numbers = useMemo(() => noteNumbers(notes), [notes]);
-  const baseName = (videoName || "vibe-feedback").replace(/\.[^.]+$/, "");
+  const baseName = safeFileStem(videoName);
 
   const downloadPng = async (dataUrl, filename) => {
     if (!dataUrl) return;
@@ -2812,6 +2778,9 @@ function Review({exitSample, remember, setRemember}) {
                     <span data-testid="time-readout" className={`font-semibold tabular-nums ${t.mintText}`}>
                       {formatTime(viewTime)} / {formatTime(viewDuration)}
                     </span>
+                    <span data-testid="frame-readout" className={`tabular-nums ${t.muted}`} title={`Frame index at ${timelineFps} fps`}>
+                      f{frameAtTime(viewTime, timelineFps)}
+                    </span>
                     {compareUrl && compareView === "single" && (
                       <span className={`px-1.5 rounded border ${flipToV2
                         ? "bg-[#0F583D]/90 text-[#F2F0EF] border-[#72DFA5]/50"
@@ -2831,7 +2800,7 @@ function Review({exitSample, remember, setRemember}) {
                     )}
                     {waveformNote && !waveformPeaks && <span className={`ml-auto font-sans ${t.muted}`}>{waveformNote}</span>}
                   </div>
-                  <div className={`relative ${waveformPeaks ? "h-10" : "h-7"} flex items-center`}>
+                  <div ref={scrubberRef} className={`relative ${waveformPeaks ? "h-10" : "h-7"} flex items-center`}>
                     {waveformPeaks && waveformPeaks.length > 0 && (
                       <div
                         aria-hidden="true"
@@ -2856,15 +2825,89 @@ function Review({exitSample, remember, setRemember}) {
                         })}
                       </div>
                     )}
-                    {duration > 0 && rangeStartSec !== null && rangeEndSec !== null && rangeEndSec > rangeStartSec && (
-                      <div
-                        style={{
-                          left: `${(rangeStartSec / duration) * 100}%`,
-                          width: `${((rangeEndSec - rangeStartSec) / duration) * 100}%`,
-                        }}
-                        className="absolute top-1.5 bottom-1.5 rounded-md bg-[#72DFA5]/25 border border-[#72DFA5]/70 pointer-events-none z-[5]"
-                      />
-                    )}
+                    {duration > 0 &&
+                      notes
+                        .filter((n) => n.endTimestampSec && n.endTimestampSec > n.timestampSec)
+                        .map((n) => (
+                          <div
+                            key={`span-${n.id}`}
+                            aria-hidden="true"
+                            style={{
+                              left: `${Math.min(99, Math.max(0, (n.timestampSec / duration) * 100))}%`,
+                              width: `${Math.max(0.6, ((Math.min(duration, n.endTimestampSec) - n.timestampSec) / duration) * 100)}%`,
+                            }}
+                            className={`absolute top-0.5 h-1 rounded-full pointer-events-none z-[6] ${
+                              n.resolved
+                                ? "bg-[#6B7670]/60"
+                                : activeNoteId === n.id
+                                  ? "bg-[#72DFA5]"
+                                  : "bg-[#72DFA5]/55"
+                            }`}
+                          />
+                        ))}
+                    {duration > 0 && rangeStartSec !== null && rangeEndSec !== null && rangeEndSec > rangeStartSec && (() => {
+                      const clampedStart = Math.max(0, Math.min(duration, rangeStartSec));
+                      const clampedEnd = Math.max(clampedStart, Math.min(duration, rangeEndSec));
+                      return (
+                      <>
+                        <div
+                          style={{
+                            left: `${(clampedStart / duration) * 100}%`,
+                            width: `${((clampedEnd - clampedStart) / duration) * 100}%`,
+                          }}
+                          className="absolute top-1.5 bottom-1.5 rounded-md bg-[#72DFA5]/25 border border-[#72DFA5]/70 pointer-events-none z-[5]"
+                        />
+                        {[
+                          ["start", "Range in", clampedStart],
+                          ["end", "Range out", clampedEnd],
+                        ].map(([edge, label, sec]) => (
+                          <div
+                            key={edge}
+                            role="slider"
+                            tabIndex={0}
+                            aria-label={label}
+                            aria-valuemin={0}
+                            aria-valuemax={Number(duration.toFixed(3))}
+                            aria-valuenow={Number(sec.toFixed(3))}
+                            aria-valuetext={preciseTime(sec)}
+                            title={`${label}: ${preciseTime(sec)} (drag or use arrow keys)`}
+                            style={{ left: `${(sec / duration) * 100}%` }}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              e.currentTarget.setPointerCapture(e.pointerId);
+                              setDraggingRangeEdge(edge);
+                              updateRangeEdgeFromPointer(edge, e.clientX);
+                            }}
+                            onPointerMove={(e) => {
+                              if (draggingRangeEdge === edge) updateRangeEdgeFromPointer(edge, e.clientX);
+                            }}
+                            onPointerUp={() => {
+                              if (draggingRangeEdge === edge) setDraggingRangeEdge(null);
+                            }}
+                            onPointerCancel={() => {
+                              if (draggingRangeEdge === edge) setDraggingRangeEdge(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+                              e.preventDefault();
+                              const step = e.shiftKey ? 1 : 1 / timelineFps;
+                              const target =
+                                e.key === "Home"
+                                  ? 0
+                                  : e.key === "End"
+                                    ? duration
+                                    : sec + (e.key === "ArrowLeft" ? -step : step);
+                              applyRangeEdge(edge, target);
+                            }}
+                            className="absolute top-0 bottom-0 -translate-x-1/2 w-3.5 touch-none cursor-ew-resize z-[25] flex items-center justify-center group"
+                          >
+                            <span className="w-1.5 h-6 rounded-full bg-[#72DFA5] border border-black/70 shadow-sm group-hover:scale-x-125 transition-transform" />
+                          </div>
+                        ))}
+                      </>
+                      );
+                    })()}
                     <input
                       type="range"
                       min={0}
