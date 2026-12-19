@@ -4,7 +4,7 @@ import {
   REVIEW_CHECKLIST, TIMELINE_FPS_OPTIONS, normalizeTimelineFps, formatTime, preciseTime, formatSmpte,
   noteNumbers, frameFileName, imageExtension, buildBrief, toVibeNote, fromVibeNote, contactSheetLayout,
   buildZip, dataUrlToBytes, safeFileStem, parseNonNegativeNumber, frameAtTime, adjustRangeEdge,
-  parseSrtOrTranscript,
+  parseSrtOrTranscript, canLoopRange, shouldWrapLoop,
 } from "./review.mjs";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
@@ -941,6 +941,27 @@ function Review({exitSample, remember, setRemember}) {
     };
   }, [compareUrl, syncCompare]);
 
+  // timeupdate is too coarse for a 1-frame loop, so wrap on animation frames while looping.
+  useEffect(() => {
+    if (!loopRange) return undefined;
+    let frame = 0;
+    const tick = () => {
+      const node = videoRef.current;
+      if (
+        node &&
+        !node.paused &&
+        shouldWrapLoop(node.currentTime, rangeStartSec, rangeEndSec, timelineFps)
+      ) {
+        node.currentTime = rangeStartSec;
+        setCurrentTime(rangeStartSec);
+        syncCompare(rangeStartSec, true);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [loopRange, rangeStartSec, rangeEndSec, timelineFps, syncCompare]);
+
   const pauseForNote = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -1261,7 +1282,7 @@ function Review({exitSample, remember, setRemember}) {
   }, [videoUrl, isMuted, flashToast]);
 
   const toggleLoop = useCallback(() => {
-    if (rangeStartSec === null || rangeEndSec === null || rangeEndSec <= rangeStartSec) {
+    if (!canLoopRange(rangeStartSec, rangeEndSec, timelineFps)) {
       setLoopRange(false);
       flashToast("Mark In and Out before looping that beat");
       return;
@@ -1269,7 +1290,7 @@ function Review({exitSample, remember, setRemember}) {
     const next = !loopRange;
     setLoopRange(next);
     flashToast(next ? `Looping ${preciseTime(rangeStartSec)} to ${preciseTime(rangeEndSec)}` : "Loop off");
-  }, [rangeStartSec, rangeEndSec, loopRange, flashToast]);
+  }, [rangeStartSec, rangeEndSec, loopRange, timelineFps, flashToast]);
 
   const openNotes = useMemo(() => notes.filter((n) => !n.resolved), [notes]);
   const visibleNotes = useMemo(
@@ -2630,10 +2651,7 @@ function Review({exitSample, remember, setRemember}) {
                         if (
                           loopRange &&
                           !node.paused &&
-                          rangeStartSec !== null &&
-                          rangeEndSec !== null &&
-                          rangeEndSec > rangeStartSec + 0.04 &&
-                          tNow >= rangeEndSec - 0.02
+                          shouldWrapLoop(tNow, rangeStartSec, rangeEndSec, timelineFps)
                         ) {
                           node.currentTime = rangeStartSec;
                           setCurrentTime(rangeStartSec);
@@ -2647,9 +2665,7 @@ function Review({exitSample, remember, setRemember}) {
                         if (
                           !node ||
                           !loopRange ||
-                          rangeStartSec === null ||
-                          rangeEndSec === null ||
-                          rangeEndSec <= rangeStartSec + 0.04
+                          !canLoopRange(rangeStartSec, rangeEndSec, timelineFps)
                         ) {
                           return;
                         }
