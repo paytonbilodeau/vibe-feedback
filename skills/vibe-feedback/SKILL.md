@@ -58,7 +58,7 @@ A copied brief arrives as text. **AI Editor** briefs carry coordinates and frame
 
 5. Make the smallest fix in the tool the user edits with:
    - **Vibe Edit:** import the file with `vibe_import_feedback` when available, or add each note and apply the fix with its tools.
-   - **Timeline editors:** import the EDL or CSV markers, then fix each marker in place.
+   - **Timeline editors:** duplicate the working timeline first so v1 stays intact for comparison, import the EDL or CSV markers, then fix each marker in place.
    - **Code or FFmpeg edits:** change the cut list and render once in a single pass so sound stays in sync. Never chain lossy re-encodes.
    - **A human editor:** send the Human Editor notes and the frame images or contact sheet.
 6. Check both ends of every changed range on the new render. Report the original time, the new time, what changed and what you saw or heard. Leave creative approval to the reviewer.

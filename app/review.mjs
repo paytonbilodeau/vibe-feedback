@@ -33,6 +33,115 @@ export const REVIEW_CHECKLIST = [
 
 export const TIMELINE_FPS_OPTIONS = [23.976, 24, 25, 29.97, 30, 60];
 
+export function safeFileStem(name, fallback = "vibe-feedback") {
+  const raw = String(name ?? "").replace(/[\r\n\u0000-\u001f]+/g, " ").trim();
+  const tail = raw.split(/[\\/]/).filter(Boolean).pop() || "";
+  const withoutExt = tail.replace(/\.[^.]+$/, "");
+  const cleaned = withoutExt
+    .replace(/\.\.+/g, "-")
+    .replace(/[<>:"|?*\\/]+/g, "-")
+    .replace(/^[\s.-]+|[\s.-]+$/g, "")
+    .slice(0, 120);
+  return cleaned || fallback;
+}
+
+export function parseNonNegativeNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value.trim());
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  return null;
+}
+
+// Frame on screen at sec: playback shows frame floor(t * fps).
+export function frameAtTime(sec, fps = 30) {
+  const rate = normalizeTimelineFps(fps);
+  const safe = Number.isFinite(sec) && sec >= 0 ? sec : 0;
+  return Math.floor(safe * rate + 1e-4);
+}
+
+export function adjustRangeEdge(edge, targetSec, startSec, endSec, duration, minGap = 1 / 30) {
+  if (
+    !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(targetSec) ||
+    !Number.isFinite(startSec) || !Number.isFinite(endSec)
+  ) {
+    return { start: startSec, end: endSec };
+  }
+  const gap = Math.min(duration, Math.max(0.001, Number.isFinite(minGap) ? minGap : 1 / 30));
+  const clamped = Math.max(0, Math.min(duration, targetSec));
+  if (edge === "start") {
+    const maxStart = Math.max(0, endSec - gap);
+    return { start: Number(Math.min(clamped, maxStart).toFixed(6)), end: endSec };
+  }
+  const minEnd = Math.min(duration, startSec + gap);
+  return { start: startSec, end: Number(Math.max(clamped, minEnd).toFixed(6)) };
+}
+
+export const MAX_TRANSCRIPT_CHARS = 500000;
+export const MAX_TRANSCRIPT_ENTRIES = 5000;
+
+export function parseSrtOrTranscript(raw) {
+  const bounded = typeof raw === "string" ? raw.slice(0, MAX_TRANSCRIPT_CHARS) : "";
+  const text = bounded.trim();
+  if (!text) return [];
+  const entries = [];
+  const blocks = text.split(/\r?\n\r?\n+/);
+  // Supports both SRT (HH:MM:SS,mmm) and WebVTT (HH:MM:SS.mmm or MM:SS.mmm)
+  const tsRegex =
+    /(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{1,3})/;
+  for (const block of blocks) {
+    if (entries.length >= MAX_TRANSCRIPT_ENTRIES) break;
+    const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length || /^WEBVTT\b/i.test(lines[0]) || /^NOTE\b/i.test(lines[0])) continue;
+    const tsLineIdx = lines.findIndex((l) => tsRegex.test(l));
+    if (tsLineIdx !== -1) {
+      const m = lines[tsLineIdx].match(tsRegex);
+      if (m) {
+        const start =
+          Number(m[1] || 0) * 3600 +
+          Number(m[2]) * 60 +
+          Number(m[3]) +
+          Number(m[4].padEnd(3, "0")) / 1000;
+        const end =
+          Number(m[5] || 0) * 3600 +
+          Number(m[6]) * 60 +
+          Number(m[7]) +
+          Number(m[8].padEnd(3, "0")) / 1000;
+        const spoken = lines
+          .slice(tsLineIdx + 1)
+          .join(" ")
+          .replace(/<[^>]+>/g, "")
+          .trim()
+          .slice(0, 500);
+        if (spoken && Number.isFinite(start) && Number.isFinite(end)) {
+          entries.push({ start, end: Math.max(start, end), text: spoken });
+        }
+      }
+    }
+  }
+  if (entries.length > 0) return entries;
+
+  // Fallback for [HH:MM:SS], [MM:SS], or MM:SS.dd timestamped lines
+  const lineRegex = /^\[?(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]?\s*[-:]?\s*(.+)$/;
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length && entries.length < MAX_TRANSCRIPT_ENTRIES; i++) {
+    const m = lines[i].match(lineRegex);
+    if (m) {
+      const frac = m[4] ? Number(`0.${m[4]}`) : 0;
+      const start = Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + frac;
+      const spoken = m[5].trim().slice(0, 500);
+      if (spoken && Number.isFinite(start)) {
+        entries.push({ start, end: start + 4, text: spoken });
+      }
+    }
+  }
+  for (let i = 0; i < entries.length - 1; i++) {
+    entries[i].end = Math.max(entries[i].start + 0.5, entries[i + 1].start);
+  }
+  return entries;
+}
+
 export function normalizeTimelineFps(value) {
   const n = Number(value);
   return TIMELINE_FPS_OPTIONS.find(fps => Math.abs(fps - n) < 0.01) ?? 30;
@@ -289,7 +398,7 @@ export function toVibeNote({notes, videoName, label, duration, width, height, fp
     const out = {id: String(n.id), atSec: round6(n.timestampSec)};
     if (n.endTimestampSec) out.endSec = round6(n.endTimestampSec);
     // The frame on screen when the note was marked: playback shows frame floor(t * fps).
-    out.frame = Math.floor((Number.isFinite(n.markedAtSec) ? n.markedAtSec : n.timestampSec) * rate + 1e-4);
+    out.frame = frameAtTime(Number.isFinite(n.markedAtSec) ? n.markedAtSec : n.timestampSec, rate);
     out.category = n.category;
     out.text = n.text;
     if (n.spokenQuote) out.quote = n.spokenQuote;
@@ -328,12 +437,15 @@ export function fromVibeNote(doc) {
       const kind = m.kind ?? m.tool;
       return {...m, kind: KIND_ALIASES[kind] || kind};
     });
-    const rule = n.rule && typeof n.rule === "object" ? n.rule : null;
+    const rule = n.rule && typeof n.rule === "object" && !Array.isArray(n.rule) ? n.rule : null;
+    const ts = parseNonNegativeNumber(n.atSec ?? n.timestampSec);
+    const endTs = parseNonNegativeNumber(n.endSec ?? n.endTimestampSec);
+    const markedTs = parseNonNegativeNumber(n.markedAtSec);
     return {
       id: n.id,
-      timestampSec: Number(n.atSec ?? n.timestampSec),
-      endTimestampSec: n.endSec ?? n.endTimestampSec ?? null,
-      markedAtSec: n.markedAtSec,
+      timestampSec: ts,
+      endTimestampSec: endTs,
+      markedAtSec: markedTs,
       category: n.category,
       text: n.text,
       spokenQuote: n.quote ?? n.spokenQuote,
@@ -384,6 +496,16 @@ export function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+function safeZipEntryName(name) {
+  const parts = String(name ?? "")
+    .replace(/\\/g, "/")
+    .replace(/[\u0000-\u001f]/g, "")
+    .split("/")
+    .map((seg) => seg.replace(/^[a-zA-Z]:/, ""))
+    .filter((seg) => seg && seg !== "." && seg !== "..");
+  return parts.length ? parts.join("/") : "file";
+}
+
 /**
  * A plain stored (uncompressed) zip. Frames are already compressed images, so
  * deflate would save little, and this keeps the page free of extra libraries.
@@ -396,7 +518,7 @@ export function buildZip(files, date = new Date()) {
   const centrals = [];
   let offset = 0;
   for (const file of files) {
-    const name = enc.encode(file.name);
+    const name = enc.encode(safeZipEntryName(file.name));
     const data = typeof file.data === "string" ? enc.encode(file.data) : file.data;
     const crc = crc32(data);
     const local = new DataView(new ArrayBuffer(30));

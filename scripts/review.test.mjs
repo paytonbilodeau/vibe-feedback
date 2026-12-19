@@ -62,7 +62,8 @@ test("recovery skips a full copy only when frame data cannot fit", () => {
 import {
   buildBrief, toVibeNote, fromVibeNote, noteNumbers, frameFileName, contactSheetLayout,
   buildZip, crc32, formatSmpte, normalizeTimelineFps, describeMarkPlain, categoryLabel,
-  REVIEW_CHECKLIST, CATEGORIES, dataUrlToBytes,
+  REVIEW_CHECKLIST, CATEGORIES, dataUrlToBytes, safeFileStem, parseNonNegativeNumber,
+  frameAtTime, adjustRangeEdge, parseSrtOrTranscript,
 } from "../app/review.mjs";
 import fs from "node:fs";
 
@@ -193,4 +194,49 @@ test("checklist items start notes in known categories, and labels say General", 
   assert.equal(categoryLabel("other"), "General");
   assert.equal(categoryLabel("unknown"), "General");
   assert.deepEqual([...dataUrlToBytes("data:video/mp4;base64,AAEC")], [0, 1, 2]);
+});
+
+test("export stems and zip entry names neutralize traversal and reserved characters", () => {
+  assert.equal(safeFileStem("field-notes.mp4"), "field-notes");
+  assert.equal(safeFileStem("../../evil/cut.mp4"), "cut");
+  assert.equal(safeFileStem("D:\\clips\\..\\my:cut?v2*.mov"), "my-cut-v2");
+  assert.equal(safeFileStem("../../.bashrc"), "vibe-feedback");
+  assert.equal(safeFileStem(".."), "vibe-feedback");
+  assert.equal(safeFileStem(""), "vibe-feedback");
+  const zip = buildZip([{name: "../../etc/passwd", data: "x"}, {name: "frames\\..\\ok.jpg", data: new Uint8Array([1])}]);
+  const text = new TextDecoder().decode(zip);
+  assert.ok(text.includes("etc/passwd") && !text.includes(".."));
+  assert.ok(text.includes("frames/ok.jpg"));
+});
+
+test("waveform range edge adjustment clamps bounds and keeps at least one frame between In and Out", () => {
+  assert.deepEqual(adjustRangeEdge("start", 3.5, 2, 5, 10, 1 / 30), {start: 3.5, end: 5});
+  assert.deepEqual(adjustRangeEdge("start", 8, 2, 5, 10, 1 / 30), {start: 4.966667, end: 5});
+  assert.deepEqual(adjustRangeEdge("start", -2, 2, 5, 10, 1 / 30), {start: 0, end: 5});
+  assert.deepEqual(adjustRangeEdge("end", 1, 2, 5, 10, 1 / 30), {start: 2, end: 2.033333});
+  assert.deepEqual(adjustRangeEdge("end", 20, 2, 5, 10, 1 / 30), {start: 2, end: 10});
+  assert.equal(frameAtTime(1.2, 30), 36);
+  assert.equal(frameAtTime(4.5, 24), 108);
+});
+
+test("strict timestamp parsing rejects coerced empties and parses HH:MM:SS plain transcripts", () => {
+  assert.equal(parseNonNegativeNumber(0), 0);
+  assert.equal(parseNonNegativeNumber("12.5"), 12.5);
+  for (const bad of ["", "   ", false, [], null, undefined, -1, NaN, Infinity, "abc"]) {
+    assert.equal(parseNonNegativeNumber(bad), null);
+  }
+  const coerced = fromVibeNote({format: "vibe-note", version: 1, media: {kind: "video"},
+    notes: [{id: "bad", atSec: "", markedAtSec: "", category: "cut", text: "x", rule: []}]});
+  assert.equal(coerced.notes[0].timestampSec, null);
+  assert.equal(coerced.notes[0].markedAtSec, null);
+  assert.equal(coerced.notes[0].bikeMethod, null);
+
+  const longTranscript = parseSrtOrTranscript("[01:05:12.5] First hour line\n[01:05:18] Next line");
+  assert.equal(longTranscript.length, 2);
+  assert.equal(longTranscript[0].start, 3912.5);
+  assert.equal(longTranscript[0].end, 3918);
+  assert.equal(longTranscript[0].text, "First hour line");
+  const vtt = parseSrtOrTranscript("WEBVTT\n\n00:01.200 --> 00:03.400\n<b>Hello</b> world");
+  assert.equal(vtt.length, 1);
+  assert.equal(vtt[0].text, "Hello world");
 });
